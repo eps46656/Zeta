@@ -50,6 +50,7 @@ constexpr bool quad_cap_sys::CheckQuadFlags(
 
     for (Flag cap_flag : cap_flags) {
         if ((acc & cap_flag) != empty_cap_flag) { return false; }
+
         acc |= cap_flag;
     }
 

@@ -41,7 +41,7 @@ constexpr void AddSanitizeFunc(void const* sc,
     ZETA_Core_DebugUtils_Diag_PromiseAssert(iter->second == Sanitize);
 }
 
-constexpr void(Sanitize)(void const* sc) {
+constexpr void Sanitize(void const* sc) {
     if (sc == nullptr) { return; }
 
     auto& map{ (GetSanitizeFuncs)() };
@@ -55,7 +55,7 @@ constexpr void(Sanitize)(void const* sc) {
 }
 
 template <typename Elem>
-constexpr void(Sanitize)(core::poly_seq_cntr::Cntr<Elem> const* sc) {
+constexpr void Sanitize(core::poly_seq_cntr::Cntr<Elem> const* sc) {
     (Sanitize)(sc->target_cntr);
 }
 
@@ -87,7 +87,7 @@ constexpr void Destroy(void* sc) {
 
 template <typename Elem>
 constexpr void Destroy(core::poly_seq_cntr::Cntr<Elem>* sc) {
-    Destroy(sc->target_cntr);
+    (Destroy)(sc->target_cntr);
 }
 
 template <zeta::core::meta::IsNonConstObjectType Elem>
@@ -199,9 +199,8 @@ constexpr void Read(SeqCntr* sc, size_t idx, size_t cnt, DstStorageView dst,
 template <typename SeqCntr, core::lifecycle::IsSrcStorageView SrcStorageView>
 constexpr void Write_(SeqCntr* sc, size_t idx, size_t cnt, SrcStorageView src,
                       size_t src_stride) {
-    using Elem =
-        core::meta::GetTypeWrapperType<decltype(core::seq_cntr::GetElemType(
-            core::meta::TypeWrapper<SeqCntr&>{}))>;
+    using Elem = core::meta::GetTypeWrapperType<
+        decltype(core::seq_cntr::GetElemType<SeqCntr>())>;
 
     constexpr size_t elem_size{ sizeof(Elem) };
 
@@ -297,9 +296,9 @@ constexpr void Write(SeqCntr* sc, size_t idx, size_t cnt, SrcStorageView src,
 template <typename SeqCntr, core::lifecycle::IsSrcStorageView SrcStorageView>
 constexpr void PushL(SeqCntr* sc, size_t cnt, SrcStorageView src,
                      size_t src_stride) {
-    using Cursor =
-        core::meta::GetTypeWrapperType<decltype(core::seq_cntr::GetCursorType(
-            core::meta::TypeWrapper<SeqCntr&>{}))>;
+    using Cursor = core::meta::GetTypeWrapperType<
+        decltype(core::seq_cntr::GetCursorType<
+                 core::meta::RemoveConstReference<SeqCntr>>())>;
 
     size_t old_elem_cnt{ core::seq_cntr::GetElemCnt(*sc) };
 
@@ -348,9 +347,9 @@ constexpr void PushL(SeqCntr* sc, size_t cnt, SrcStorageView src,
 template <typename SeqCntr, core::lifecycle::IsSrcStorageView SrcStorageView>
 constexpr void PushR(SeqCntr* sc, size_t cnt, SrcStorageView src,
                      size_t src_stride) {
-    using Cursor =
-        core::meta::GetTypeWrapperType<decltype(core::seq_cntr::GetCursorType(
-            core::meta::TypeWrapper<SeqCntr&>{}))>;
+    using Cursor = core::meta::GetTypeWrapperType<
+        decltype(core::seq_cntr::GetCursorType<
+                 core::meta::RemoveConstReference<SeqCntr>>())>;
 
     size_t old_elem_cnt{ core::seq_cntr::GetElemCnt(*sc) };
 
@@ -407,9 +406,9 @@ template <typename SeqCntr,
           core::lifecycle::IsOptionalDstStorageView DstStorageView>
 constexpr void PopL(SeqCntr* sc, size_t cnt, DstStorageView dst,
                     size_t dst_elem_stride) {
-    using Cursor =
-        core::meta::GetTypeWrapperType<decltype(core::seq_cntr::GetCursorType(
-            core::meta::TypeWrapper<SeqCntr&>{}))>;
+    using Cursor = core::meta::GetTypeWrapperType<
+        decltype(core::seq_cntr::GetCursorType<
+                 core::meta::RemoveConstReference<SeqCntr>>())>;
 
     ZETA_Core_DebugUtils_Diag_PromiseAssert(cnt <=
                                             core::seq_cntr::GetElemCnt(*sc));
@@ -437,6 +436,8 @@ constexpr void PopL(SeqCntr* sc, size_t cnt, DstStorageView dst,
             dst_cursor);
     }
 
+    (Sanitize)(sc);
+
     if (test_dst_cursor) {
         ZETA_Core_DebugUtils_Diag_PromiseAssert(
             core::seq_cntr::GetCursorIdx(*sc, dst_cursor) == 0);
@@ -449,9 +450,9 @@ template <typename SeqCntr,
           core::lifecycle::IsOptionalDstStorageView DstStorageView>
 constexpr void PopR(SeqCntr* sc, size_t cnt, DstStorageView dst,
                     size_t dst_elem_stride) {
-    using Cursor =
-        core::meta::GetTypeWrapperType<decltype(core::seq_cntr::GetCursorType(
-            core::meta::TypeWrapper<SeqCntr&>{}))>;
+    using Cursor = core::meta::GetTypeWrapperType<
+        decltype(core::seq_cntr::GetCursorType<
+                 core::meta::RemoveConstReference<SeqCntr>>())>;
 
     ZETA_Core_DebugUtils_Diag_PromiseAssert(cnt <=
                                             core::seq_cntr::GetElemCnt(*sc));
@@ -481,6 +482,8 @@ constexpr void PopR(SeqCntr* sc, size_t cnt, DstStorageView dst,
             dst_cursor);
     }
 
+    (Sanitize)(sc);
+
     if (test_dst_cursor) {
         ZETA_Core_DebugUtils_Diag_PromiseAssert(
             core::seq_cntr::GetCursorIdx(*sc, dst_cursor) ==
@@ -492,9 +495,9 @@ constexpr void PopR(SeqCntr* sc, size_t cnt, DstStorageView dst,
 
 template <typename SeqCntr, typename Provider>
 constexpr void Insert(SeqCntr* sc, size_t idx, size_t cnt, Provider&& writer) {
-    using Cursor =
-        core::meta::GetTypeWrapperType<decltype(core::seq_cntr::GetCursorType(
-            core::meta::TypeWrapper<SeqCntr&>{}))>;
+    using Cursor = core::meta::GetTypeWrapperType<
+        decltype(core::seq_cntr::GetCursorType<
+                 core::meta::RemoveConstReference<SeqCntr>>())>;
 
     core::seq_cntr::CursorLimit pos_cursor;
 
@@ -748,9 +751,8 @@ size_t MirrorGetElemCnt(std::vector<SeqCntr*> const& scs) {
 
 template <typename SeqCntr>
 void MirrorRandomRead(std::vector<SeqCntr*> const& scs, size_t max_op_size) {
-    using Elem =
-        core::meta::GetTypeWrapperType<decltype(core::seq_cntr::GetElemType(
-            core::meta::TypeWrapper<SeqCntr&>{}))>;
+    using Elem = core::meta::GetTypeWrapperType<
+        decltype(core::seq_cntr::GetElemType<SeqCntr>())>;
 
     constexpr size_t elem_size{ sizeof(Elem) };
 
@@ -900,9 +902,8 @@ void MirrorRandomRead(std::vector<SeqCntr*> const& scs, size_t max_op_size) {
 
 template <typename SeqCntr>
 void MirrorRandomWrite(std::vector<SeqCntr*> const& scs, size_t max_op_size) {
-    using Elem =
-        core::meta::GetTypeWrapperType<decltype(core::seq_cntr::GetElemType(
-            core::meta::TypeWrapper<SeqCntr&>{}))>;
+    using Elem = core::meta::GetTypeWrapperType<
+        decltype(core::seq_cntr::GetElemType<SeqCntr>())>;
 
     constexpr size_t elem_size{ sizeof(Elem) };
 
@@ -955,9 +956,8 @@ void MirrorRandomWrite(std::vector<SeqCntr*> const& scs, size_t max_op_size) {
 
 template <typename SeqCntr>
 void MirrorRandomPushL(std::vector<SeqCntr*> const& scs, size_t max_op_size) {
-    using Elem =
-        core::meta::GetTypeWrapperType<decltype(core::seq_cntr::GetElemType(
-            core::meta::TypeWrapper<SeqCntr&>{}))>;
+    using Elem = core::meta::GetTypeWrapperType<
+        decltype(core::seq_cntr::GetElemType<SeqCntr>())>;
 
     constexpr size_t elem_size{ sizeof(Elem) };
 
@@ -1006,9 +1006,8 @@ void MirrorRandomPushL(std::vector<SeqCntr*> const& scs, size_t max_op_size) {
 
 template <typename SeqCntr>
 void MirrorRandomPushR(std::vector<SeqCntr*> const& scs, size_t max_op_size) {
-    using Elem =
-        core::meta::GetTypeWrapperType<decltype(core::seq_cntr::GetElemType(
-            core::meta::TypeWrapper<SeqCntr&>{}))>;
+    using Elem = core::meta::GetTypeWrapperType<
+        decltype(core::seq_cntr::GetElemType<SeqCntr>())>;
 
     constexpr size_t elem_size{ sizeof(Elem) };
 
@@ -1057,9 +1056,8 @@ void MirrorRandomPushR(std::vector<SeqCntr*> const& scs, size_t max_op_size) {
 
 template <typename SeqCntr>
 void MirrorRandomPopL(std::vector<SeqCntr*> const& scs, size_t max_op_size) {
-    using Elem =
-        core::meta::GetTypeWrapperType<decltype(core::seq_cntr::GetElemType(
-            core::meta::TypeWrapper<SeqCntr&>{}))>;
+    using Elem = core::meta::GetTypeWrapperType<
+        decltype(core::seq_cntr::GetElemType<SeqCntr>())>;
 
     constexpr size_t elem_size{ sizeof(Elem) };
 
@@ -1160,9 +1158,8 @@ void MirrorRandomPopL(std::vector<SeqCntr*> const& scs, size_t max_op_size) {
 
 template <typename SeqCntr>
 void MirrorRandomPopR(std::vector<SeqCntr*> const& scs, size_t max_op_size) {
-    using Elem =
-        core::meta::GetTypeWrapperType<decltype(core::seq_cntr::GetElemType(
-            core::meta::TypeWrapper<SeqCntr&>{}))>;
+    using Elem = core::meta::GetTypeWrapperType<
+        decltype(core::seq_cntr::GetElemType<SeqCntr>())>;
 
     constexpr size_t elem_size{ sizeof(Elem) };
 
@@ -1281,9 +1278,8 @@ void MirrorRandomPopR(std::vector<SeqCntr*> const& scs, size_t max_op_size) {
 
 template <typename SeqCntr>
 void MirrorRandomInsert(std::vector<SeqCntr*> const& scs, size_t max_op_size) {
-    using Elem =
-        core::meta::GetTypeWrapperType<decltype(core::seq_cntr::GetElemType(
-            core::meta::TypeWrapper<SeqCntr&>{}))>;
+    using Elem = core::meta::GetTypeWrapperType<
+        decltype(core::seq_cntr::GetElemType<SeqCntr>())>;
 
     constexpr size_t elem_size{ sizeof(Elem) };
 
@@ -1339,9 +1335,8 @@ void MirrorRandomInsert(std::vector<SeqCntr*> const& scs, size_t max_op_size) {
 
 template <typename SeqCntr>
 void MirrorRandomErase(std::vector<SeqCntr*> const& scs, size_t max_op_size) {
-    using Elem =
-        core::meta::GetTypeWrapperType<decltype(core::seq_cntr::GetElemType(
-            core::meta::TypeWrapper<SeqCntr&>{}))>;
+    using Elem = core::meta::GetTypeWrapperType<
+        decltype(core::seq_cntr::GetElemType<SeqCntr>())>;
 
     constexpr size_t elem_size{ sizeof(Elem) };
 
@@ -1451,9 +1446,8 @@ void MirrorRandomErase(std::vector<SeqCntr*> const& scs, size_t max_op_size) {
 
 template <typename SeqCntr>
 void MirrorRandomInit(std::vector<SeqCntr*> const& scs, size_t elem_cnt) {
-    using Elem =
-        core::meta::GetTypeWrapperType<decltype(core::seq_cntr::GetElemType(
-            core::meta::TypeWrapper<SeqCntr&>{}))>;
+    using Elem = core::meta::GetTypeWrapperType<
+        decltype(core::seq_cntr::GetElemType<SeqCntr>())>;
 
     constexpr size_t elem_size{ sizeof(Elem) };
 
@@ -1507,13 +1501,11 @@ void MirrorRandomInit(std::vector<SeqCntr*> const& scs, size_t elem_cnt) {
 
 template <typename SeqCntrA, typename SeqCntrB>
 void MirrorCompare2_(SeqCntrA* sc_a, SeqCntrB* sc_b) {
-    using ElemA =
-        core::meta::GetTypeWrapperType<decltype(core::seq_cntr::GetElemType(
-            core::meta::TypeWrapper<SeqCntrA&>{}))>;
+    using ElemA = core::meta::GetTypeWrapperType<
+        decltype(core::seq_cntr::GetElemType<SeqCntrA>())>;
 
-    using ElemB =
-        core::meta::GetTypeWrapperType<decltype(core::seq_cntr::GetElemType(
-            core::meta::TypeWrapper<SeqCntrB&>{}))>;
+    using ElemB = core::meta::GetTypeWrapperType<
+        decltype(core::seq_cntr::GetElemType<SeqCntrB>())>;
 
     constexpr size_t elem_size_a{ sizeof(ElemA) };
     constexpr size_t elem_size_b{ sizeof(ElemB) };

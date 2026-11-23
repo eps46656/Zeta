@@ -34,7 +34,7 @@ constexpr fixed_point::FixedPoint<FixedPointTplArgList()>
 fixed_point::FixedPoint<FixedPointTplArgList()>::FromIntegral(
     Integral integral) {
     return static_cast<FixedPoint<FixedPointTplArgList()>>(
-        (FromIntegral)(integral));
+        fixed_point::FromIntegral(integral));
 }
 
 template <FixedPointTplParamList(, )>
@@ -43,7 +43,8 @@ constexpr fixed_point::FixedPoint<FixedPointTplArgList()>
 fixed_point::FixedPoint<FixedPointTplArgList()>::FromFraction(Num num,
                                                               Denom denom) {
     return static_cast<FixedPoint<FixedPointTplArgList()>>(
-        (FromFraction)(meta::AutoValueWrapper<fraction_width>{}, num, denom));
+        fixed_point::FromFraction(meta::AutoValueWrapper<fraction_width>{}, num,
+                                  denom));
 }
 
 template <FixedPointTplParamList(, )>

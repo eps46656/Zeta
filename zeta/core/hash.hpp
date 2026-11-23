@@ -2,27 +2,37 @@
 
 #include <zeta/core/integral.hpp>
 #include <zeta/core/meta.hpp>
+#include <zeta/core/type_identity.hpp>
 
 namespace zeta::core::hash {
 
 struct Tag {};
 
 template <typename Hasher, typename Value>
-concept CanHash = requires(Hasher const& hasher, Tag tag, Value const& value,
-                           unsigned long long salt) {
-    requires meta::IsNonReferenceType<Hasher>;
+concept IsHasher = requires(Hasher const& hasher, Tag tag, Value const& value,
+                            unsigned long long salt) {
+    requires meta::IsNonQualType<Hasher>;
 
-    requires meta::IsNonReferenceType<Value>;
+    requires meta::IsNonConstNonReferenceType<Value>;
 
     requires meta::IsSame<meta::RemoveConstVolatileReference<
                               decltype(hasher.Hash(tag, value, salt))>,
                           unsigned long long>;
 };
 
-template <meta::IsNonReferenceType Hasher, meta::IsNonReferenceType Value>
+template <typename Hasher, typename Value>
+concept IsHasherForm = IsHasher<meta::RemoveQual<Hasher>, Value>;
+
+template <typename Hasher, typename Value>
+concept IsHasherQual = meta::IsQualType<Hasher> && IsHasherForm<Hasher, Value>;
+
+template <typename HasherLike, typename Value>
+concept IsHasherLike = IsHasherForm<meta::RemovePointer<HasherLike>, Value>;
+
+template <typename Hasher, typename Value>
 constexpr unsigned long long Hash(Hasher const& hasher, Value const& value,
                                   unsigned long long salt)
-    requires CanHash<Hasher, Value>;
+    requires IsHasher<Hasher, Value>;
 
 struct EmptyHasher {
     template <meta::IsNonReferenceType Value>
@@ -31,6 +41,19 @@ struct EmptyHasher {
 };
 
 using ArchetypeHasher = EmptyHasher;
+
+struct VTable {
+    type_identity::TypeHashCode cmptr_type_hash_code;
+
+    type_identity::TypeHashCode value_type_hash_code;
+
+    unsigned long long (*hash)(void const* hasher, void const* value,
+                               unsigned long long salt);
+};
+
+template <typename Hasher, typename Value>
+constexpr VTable const& GetVTable()
+    requires IsHasher<Hasher, Value>;
 
 template <typename Value>
 struct BasicHasher {};

@@ -7,11 +7,11 @@
 
 namespace zeta::core {
 
-template <meta::IsNonReferenceType Hasher, meta::IsNonReferenceType Value>
+template <typename Hasher, typename Value>
 constexpr unsigned long long hash::Hash(Hasher const& hasher,
                                         Value const& value,
                                         unsigned long long salt)
-    requires hash::CanHash<Hasher, Value>
+    requires IsHasher<Hasher, Value>
 {
     return hasher.Hash(Tag{}, value, salt);
 }
@@ -20,6 +20,37 @@ template <meta::IsNonReferenceType Value>
 constexpr unsigned long long hash::EmptyHasher::Hash(Tag, Value const&,
                                                      unsigned long long) {
     return 0;
+}
+
+namespace hash::detail {
+
+template <typename Hasher, typename Value>
+constexpr VTable BuildVTable_() {
+    VTable vtable;
+
+    vtable.cmptr_type_hash_code = type_identity::type_hash_code<Hasher>;
+
+    vtable.value_type_hash_code = type_identity::type_hash_code<Value>;
+
+    vtable.hash = [](void const* cmptr, void const* value,
+                     unsigned long long salt) {
+        return (Hash)(*static_cast<Hasher const*>(cmptr),
+                      *static_cast<Value const*>(value), salt);
+    };
+
+    return vtable;
+}
+
+template <typename Hasher, typename Value>
+inline constexpr VTable vtable_{ (BuildVTable_<Hasher, Value>)() };
+
+}  // namespace hash::detail
+
+template <typename Hasher, typename Value>
+constexpr hash::VTable const& hash::GetVTable()
+    requires IsHasher<Hasher, Value>
+{
+    return detail::vtable_<Hasher, Value>;
 }
 
 template <meta::IsNonReferenceType Value>
@@ -31,7 +62,8 @@ unsigned long long hash::BasicHash(Value const& value,
 template <integral::IsIntegralType Integral>
 constexpr unsigned long long hash::BasicHasher<Integral>::Hash(
     Tag, Integral integral, unsigned long long salt) {
-    auto unsigned_integral{ integral::MakeUnsignedOf<Integral>{ integral } };
+    auto unsigned_integral{ static_cast<integral::MakeUnsignedOf<Integral>>(
+        integral) };
 
     unsigned long long value{ salt ^ static_cast<unsigned long long>(
                                          unsigned_integral) };

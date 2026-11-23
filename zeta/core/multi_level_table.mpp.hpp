@@ -156,7 +156,7 @@ struct Cntr {
               typename DataNodeAllocatorConstructArg
 #endif
               >
-    constexpr Cntr(lifecycle::DirectConstructTag, unsigned level,
+    constexpr Cntr(lifecycle::InternalConstructTag, unsigned level,
                    BranchNum const* branch_nums, size_t elem_cnt, void* root,
                    NavNodeAllocatorConstructArg&& nav_node_alctr_construct_arg
 #if DataNodeEn
@@ -181,30 +181,33 @@ struct Cntr {
 
     constexpr ~Cntr();
 
-    constexpr void Disown(this meta::IsNonConstWithoutReference auto&& self);
+    constexpr void Disown(
+        this meta::IsNonConstTypeWithoutReference auto&& self);
 
     constexpr size_t GetElemCnt(this Cntr const& self);
 
     constexpr size_t GetMaxElemCnt(this Cntr const& self);
 
-    template <
-        seq_endpoint::provider::IsProvider<BranchNum> SrcBranchIdxesProvier>
+    template <seq_endpoint::provider::IsProviderInstOrRef<BranchNum>
+                  SrcBranchIdxesProvierForm>
     constexpr auto Access(this auto&& self,
-                          SrcBranchIdxesProvier&& src_branch_idxes_provider)
+                          SrcBranchIdxesProvierForm&& src_branch_idxes_provider)
         -> meta::ConditionalAddConst<
             meta::IsConstTypeWithoutReference<decltype(self)>, void>*;
 
-    template <
-        seq_endpoint::acceptor::IsAcceptor<BranchNum> DstBranchIdxesAcceptor>
-    constexpr auto FindFirst(this auto&& self,
-                             DstBranchIdxesAcceptor&& dst_branch_idxes_acceptor)
+    template <seq_endpoint::acceptor::IsAcceptorInstOrRef<BranchNum>
+                  DstBranchIdxesAcceptorInstOrRef>
+    constexpr auto FindFirst(
+        this auto&& self,
+        DstBranchIdxesAcceptorInstOrRef&& dst_branch_idxes_acceptor)
         -> meta::ConditionalAddConst<
             meta::IsConstTypeWithoutReference<decltype(self)>, void>*;
 
-    template <
-        seq_endpoint::acceptor::IsAcceptor<BranchNum> DstBranchIdxesAcceptor>
-    constexpr auto FindLast(this auto&& self,
-                            DstBranchIdxesAcceptor&& dst_branch_idxes_acceptor)
+    template <seq_endpoint::acceptor::IsAcceptorInstOrRef<BranchNum>
+                  DstBranchIdxesAcceptorInstOrRef>
+    constexpr auto FindLast(
+        this auto&& self,
+        DstBranchIdxesAcceptorInstOrRef&& dst_branch_idxes_acceptor)
         -> meta::ConditionalAddConst<
             meta::IsConstTypeWithoutReference<decltype(self)>,
 #if DataNodeEn
@@ -214,12 +217,14 @@ struct Cntr {
 #endif
             >*;
 
-    template <
-        seq_endpoint::provider::IsProvider<BranchNum> SrcBranchIdxesProvider,
-        seq_endpoint::acceptor::IsAcceptor<BranchNum> DstBranchIdxesAcceptor>
+    template <seq_endpoint::provider::IsProviderInstOrRef<BranchNum>
+                  SrcBranchIdxesProviderInstOrRef,
+              seq_endpoint::acceptor::IsAcceptorInstOrRef<BranchNum>
+                  DstBranchIdxesAcceptorInstOrRef>
     constexpr auto FindPrevIncl(
-        this auto&& self, SrcBranchIdxesProvider&& src_branch_idxes_provider,
-        DstBranchIdxesAcceptor&& dst_branch_idxes_acceptor)
+        this auto&& self,
+        SrcBranchIdxesProviderInstOrRef&& src_branch_idxes_provider,
+        DstBranchIdxesAcceptorInstOrRef&& dst_branch_idxes_acceptor)
         -> meta::ConditionalAddConst<
             meta::IsConstTypeWithoutReference<decltype(self)>,
 #if DataNodeEn
@@ -229,12 +234,14 @@ struct Cntr {
 #endif
             >*;
 
-    template <
-        seq_endpoint::provider::IsProvider<BranchNum> SrcBranchIdxesProvider,
-        seq_endpoint::acceptor::IsAcceptor<BranchNum> DstBranchIdxesAcceptor>
+    template <seq_endpoint::provider::IsProviderInstOrRef<BranchNum>
+                  SrcBranchIdxesProviderInstOrRef,
+              seq_endpoint::acceptor::IsAcceptorInstOrRef<BranchNum>
+                  DstBranchIdxesAcceptorInstOrRef>
     constexpr auto FindPrevExcl(
-        this auto&& self, SrcBranchIdxesProvider&& src_branch_idxes_provider,
-        DstBranchIdxesAcceptor&& dst_branch_idxes_acceptor)
+        this auto&& self,
+        SrcBranchIdxesProviderInstOrRef&& src_branch_idxes_provider,
+        DstBranchIdxesAcceptorInstOrRef&& dst_branch_idxes_acceptor)
         -> meta::ConditionalAddConst<
             meta::IsConstTypeWithoutReference<decltype(self)>,
 #if DataNodeEn
@@ -244,12 +251,14 @@ struct Cntr {
 #endif
             >*;
 
-    template <
-        seq_endpoint::provider::IsProvider<BranchNum> SrcBranchIdxesProvider,
-        seq_endpoint::acceptor::IsAcceptor<BranchNum> DstBranchIdxesAcceptor>
+    template <seq_endpoint::provider::IsProviderInstOrRef<BranchNum>
+                  SrcBranchIdxesProviderInstOrRef,
+              seq_endpoint::acceptor::IsAcceptorInstOrRef<BranchNum>
+                  DstBranchIdxesAcceptorInstOrRef>
     constexpr auto FindNextIncl(
-        this auto&& self, SrcBranchIdxesProvider&& src_branch_idxes_provider,
-        DstBranchIdxesAcceptor&& dst_branch_idxes_acceptor)
+        this auto&& self,
+        SrcBranchIdxesProviderInstOrRef&& src_branch_idxes_provider,
+        DstBranchIdxesAcceptorInstOrRef&& dst_branch_idxes_acceptor)
         -> meta::ConditionalAddConst<
             meta::IsConstTypeWithoutReference<decltype(self)>,
 #if DataNodeEn
@@ -259,12 +268,14 @@ struct Cntr {
 #endif
             >*;
 
-    template <
-        seq_endpoint::provider::IsProvider<BranchNum> SrcBranchIdxesProvider,
-        seq_endpoint::acceptor::IsAcceptor<BranchNum> DstBranchIdxesAcceptor>
+    template <seq_endpoint::provider::IsProviderInstOrRef<BranchNum>
+                  SrcBranchIdxesProviderInstOrRef,
+              seq_endpoint::acceptor::IsAcceptorInstOrRef<BranchNum>
+                  DstBranchIdxesAcceptorInstOrRef>
     constexpr auto FindNextExcl(
-        this auto&& self, SrcBranchIdxesProvider&& src_branch_idxes_provider,
-        DstBranchIdxesAcceptor&& dst_branch_idxes_acceptor)
+        this auto&& self,
+        SrcBranchIdxesProviderInstOrRef&& src_branch_idxes_provider,
+        DstBranchIdxesAcceptorInstOrRef&& dst_branch_idxes_acceptor)
         -> meta::ConditionalAddConst<
             meta::IsConstTypeWithoutReference<decltype(self)>,
 #if DataNodeEn
@@ -275,43 +286,48 @@ struct Cntr {
             >*;
 
     template <
-        seq_endpoint::provider::IsProvider<BranchNum> SrcBranchIdxesProvider
+        seq_endpoint::provider::IsProviderInstOrRef<BranchNum>
+            SrcBranchIdxesProviderInstOrRef
 #if DataNodeEn
         ,
-        seq_endpoint::provider::IsProvider<Data> DataProvider
+        seq_endpoint::provider::IsProviderInstOrRef<Data> DataProviderInstOrRef
 #endif
         >
     constexpr pair::Pair<void*, bool> Insert(
-        this meta::IsNonConstWithoutReference auto&& self,
-        SrcBranchIdxesProvider&& src_branch_idxes_provider
+        this meta::IsNonConstTypeWithoutReference auto&& self,
+        SrcBranchIdxesProviderInstOrRef&& src_branch_idxes_provider
 #if DataNodeEn
         ,
-        DataProvider&& data_provider
+        DataProviderInstOrRef&& data_provider
 #endif
     );
 
     template <
-        seq_endpoint::provider::IsProvider<BranchNum> SrcBranchIdxesProvider
+        seq_endpoint::provider::IsProviderInstOrRef<BranchNum>
+            SrcBranchIdxesProviderInstOrRef
 #if DataNodeEn
         ,
-        seq_endpoint::acceptor::IsAcceptor<Data> DataAcceptor
+        seq_endpoint::acceptor::IsAcceptorInstOrRef<Data> DataAcceptorInstOrRef
 #endif
         >
-    constexpr bool Erase(this meta::IsNonConstWithoutReference auto&& self,
-                         SrcBranchIdxesProvider&& src_branch_idxes_provider
+    constexpr bool Erase(
+        this meta::IsNonConstTypeWithoutReference auto&& self,
+        SrcBranchIdxesProviderInstOrRef&& src_branch_idxes_provider
 #if DataNodeEn
-                         ,
-                         DataAcceptor&& data_acceptor
+        ,
+        DataAcceptorInstOrRef&& data_acceptor
 #endif
     );
 
 #if DataNodeEn
-    template <seq_endpoint::acceptor::IsAcceptor<BranchNum> DataAcceptor>
+    template <seq_endpoint::acceptor::IsAcceptorInstOrRef<BranchNum>
+                  DataAcceptorInstOrRef>
 #endif
-    constexpr void EraseAll(this meta::IsNonConstWithoutReference auto&& self
+    constexpr void EraseAll(
+        this meta::IsNonConstTypeWithoutReference auto&& self
 #if DataNodeEn
-                            ,
-                            DataAcceptor&& data_acceptor
+        ,
+        DataAcceptorInstOrRef&& data_acceptor
 #endif
     );
 

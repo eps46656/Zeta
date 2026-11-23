@@ -17,7 +17,7 @@ constexpr unsigned rbtree::GetColor(Node* n) {
 
 template <rbtree::IsNode Node>
 constexpr void rbtree::SetColor(Node* n, unsigned color) {
-    static_assert(!bin_tree::IsConstType<Node>());
+    static_assert(!bin_tree::IsConst<Node>());
 
     n->SetColor(Tag{}, color);
 }

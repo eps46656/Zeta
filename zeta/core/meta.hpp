@@ -308,7 +308,8 @@ template <typename T>
 concept IsConstTypeWithoutReference = IsConstType<RemoveReferenceFromType<T>>;
 
 template <typename T>
-concept IsNonConstWithoutReference = IsNonConstType<RemoveReferenceFromType<T>>;
+concept IsNonConstTypeWithoutReference =
+    IsNonConstType<RemoveReferenceFromType<T>>;
 
 template <typename T>
 concept IsVolatileType = __is_volatile(T);
@@ -452,6 +453,18 @@ template <typename T>
 constexpr T&& Forward(RemoveReferenceFromType<T>& t) {
     return static_cast<T&&>(t);
 }
+
+template <typename T>
+concept IsQualType = meta::IsReferenceType<T>;
+
+template <typename T>
+concept IsNonQualType = !meta::IsQualType<T>;
+
+template <typename T>
+using RemoveQual = meta::RemoveConstReference<T>;
+
+template <typename T>
+concept IsNonQualObjectType = meta::IsNonQualType<T> && meta::IsObjectType<T>;
 
 template <typename Type_>
 struct TypeWrapper {

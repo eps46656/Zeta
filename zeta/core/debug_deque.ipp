@@ -37,6 +37,25 @@ constexpr void CheckCursor_  // NOLINT(misc-use-internal-linkage)
 
 }  // namespace debug_deque::detail
 
+constexpr debug_deque::Cursor::Cursor(seq_cntr::CursorLimit const& src_cursor) {
+    *this = src_cursor;
+}
+
+constexpr debug_deque::Cursor::operator seq_cntr::CursorLimit(
+    this Cursor const& self) {
+    seq_cntr::CursorLimit dst_cursor;
+
+    std::memcpy(&dst_cursor, &self, sizeof(Cursor));
+
+    return dst_cursor;
+}
+
+constexpr debug_deque::Cursor& debug_deque::Cursor::operator=(
+    seq_cntr::CursorLimit const& src_cursor) {
+    std::memcpy(this, &src_cursor, sizeof(Cursor));
+    return *this;
+}
+
 template <meta::IsNonConstObjectType Elem>
 constexpr debug_deque::Cntr<Elem>::Cntr()
     : deque{ new std::deque<Elem*>{} }
@@ -50,6 +69,18 @@ constexpr debug_deque::Cntr<Elem>::Cntr()
 template <meta::IsNonConstObjectType Elem>
 constexpr debug_deque::Cntr<Elem>::~Cntr() {
     delete this->deque;
+}
+
+template <meta::IsNonConstObjectType Elem>
+constexpr meta::TypeWrapper<Elem> debug_deque::Cntr<Elem>::GetElemType(
+    seq_cntr::Tag) {
+    return {};
+}
+
+template <meta::IsNonConstObjectType Elem>
+constexpr meta::TypeWrapper<debug_deque::Cursor>
+debug_deque::Cntr<Elem>::GetCursorType(seq_cntr::Tag) {
+    return {};
 }
 
 template <meta::IsNonConstObjectType Elem>
@@ -140,27 +171,6 @@ template <meta::IsNonConstObjectType Elem>
 constexpr seq_cntr::capability::Flag
 debug_deque::Cntr<Elem>::GetDynamicDisabledCapabilityFlag(seq_cntr::Tag) {
     return seq_cntr::capability::empty_cap_flag;
-}
-
-template <meta::IsNonConstObjectType Elem>
-template <
-    meta::IsAnySame<debug_deque::Cntr<Elem>&, debug_deque::Cntr<Elem> const&,
-                    debug_deque::Cntr<Elem>&&, debug_deque::Cntr<Elem> const&&>
-        TargetCntr>
-constexpr meta::TypeWrapper<Elem> debug_deque::Cntr<Elem>::GetElemType(
-    seq_cntr::Tag, meta::TypeWrapper<TargetCntr>) {
-    return {};
-}
-
-template <meta::IsNonConstObjectType Elem>
-template <
-    meta::IsAnySame<debug_deque::Cntr<Elem>&, debug_deque::Cntr<Elem> const&,
-                    debug_deque::Cntr<Elem>&&, debug_deque::Cntr<Elem> const&&>
-        TargetCntr>
-constexpr meta::TypeWrapper<debug_deque::Cursor>
-debug_deque::Cntr<Elem>::GetCursorType(seq_cntr::Tag,
-                                       meta::TypeWrapper<TargetCntr>) {
-    return {};
 }
 
 template <meta::IsNonConstObjectType Elem>
@@ -368,11 +378,11 @@ enum struct ReadWriteOp_ : unsigned char {
 
 template <lifecycle::StorageSemantics cntr_semantics,
           meta::IsNonConstObjectType Elem, ReadWriteOp_ op,
-          typename Endpoint>
+          typename EndpointForm>
 constexpr void ReadWrite_  // NOLINT(misc-use-internal-linkage)
     (lifecycle::StorageView<cntr_semantics, Cntr<Elem>> self_view,
      meta::ValueWrapper<ReadWriteOp_, op>, Cursor const* pos_cursor, size_t cnt,
-     Endpoint&& endpoint, Cursor* dst_cursor)
+     EndpointForm&& endpoint, Cursor* dst_cursor)
     requires requires {
         requires(cntr_semantics == lifecycle::StorageSemantics::LeftObj ||
                  cntr_semantics == lifecycle::StorageSemantics::ConstLeftObj ||
@@ -384,15 +394,15 @@ constexpr void ReadWrite_  // NOLINT(misc-use-internal-linkage)
 
         requires meta::Implies(
             op == ReadWriteOp_::Read,
-            seq_endpoint::acceptor::IsAcceptorLike<Endpoint, Elem>);
+            seq_endpoint::acceptor::IsAcceptorInstOrRef<EndpointForm, Elem>);
 
         requires meta::Implies(
             op == ReadWriteOp_::Write,
-            seq_endpoint::provider::IsProviderLike<Endpoint, Elem>);
+            seq_endpoint::provider::IsProviderInstOrRef<EndpointForm, Elem>);
 
         requires meta::Implies(
             op == ReadWriteOp_::ReadWrite,
-            seq_endpoint::acceptor::IsAcceptorLike<Endpoint, Elem>);
+            seq_endpoint::acceptor::IsAcceptorInstOrRef<EndpointForm, Elem>);
     }
 {
     ZETA_Core_DebugUtils_Diag_PromiseAssert(self_view.ptr != nullptr);
@@ -445,10 +455,11 @@ constexpr void ReadWrite_  // NOLINT(misc-use-internal-linkage)
 }  // namespace debug_deque::detail
 
 template <meta::IsNonConstObjectType Elem>
-template <seq_endpoint::acceptor::IsAcceptor<Elem> Acceptor>
+template <seq_endpoint::acceptor::IsAcceptorInstOrRef<Elem> AcceptorInstOrRef>
 constexpr void debug_deque::Cntr<Elem>::Read(this auto&& self, seq_cntr::Tag,
                                              Cursor const* pos_cursor,
-                                             size_t cnt, Acceptor&& acceptor,
+                                             size_t cnt,
+                                             AcceptorInstOrRef&& acceptor,
                                              Cursor* dst_cursor) {
     detail::ReadWrite_(
         lifecycle::MakeStorageView(meta::Forward<decltype(self)>(self)),
@@ -457,10 +468,10 @@ constexpr void debug_deque::Cntr<Elem>::Read(this auto&& self, seq_cntr::Tag,
 }
 
 template <meta::IsNonConstObjectType Elem>
-template <seq_endpoint::provider::IsProvider<Elem> Provider>
+template <seq_endpoint::provider::IsProviderInstOrRef<Elem> ProviderInstOrRef>
 constexpr void debug_deque::Cntr<Elem>::Write(
-    this meta::IsNonConstWithoutReference auto&& self, seq_cntr::Tag,
-    Cursor const* pos_cursor, size_t cnt, Provider&& provider,
+    this meta::IsNonConstTypeWithoutReference auto&& self, seq_cntr::Tag,
+    Cursor const* pos_cursor, size_t cnt, ProviderInstOrRef&& provider,
     Cursor* dst_cursor) {
     detail::ReadWrite_(
         lifecycle::MakeStorageView(meta::Forward<decltype(self)>(self)),
@@ -469,10 +480,10 @@ constexpr void debug_deque::Cntr<Elem>::Write(
 }
 
 template <meta::IsNonConstObjectType Elem>
-template <seq_endpoint::acceptor::IsAcceptor<Elem> Acceptor>
+template <seq_endpoint::acceptor::IsAcceptorInstOrRef<Elem> AcceptorInstOrRef>
 constexpr void debug_deque::Cntr<Elem>::ReadWrite(
-    this meta::IsNonConstWithoutReference auto&& self, seq_cntr::Tag,
-    Cursor const* pos_cursor, size_t cnt, Acceptor&& acceptor,
+    this meta::IsNonConstTypeWithoutReference auto&& self, seq_cntr::Tag,
+    Cursor const* pos_cursor, size_t cnt, AcceptorInstOrRef&& acceptor,
     Cursor* dst_cursor) {
     detail::ReadWrite_(
         lifecycle::MakeStorageView(meta::Forward<decltype(self)>(self)),
@@ -481,10 +492,10 @@ constexpr void debug_deque::Cntr<Elem>::ReadWrite(
 }
 
 template <meta::IsNonConstObjectType Elem>
-template <seq_endpoint::provider::IsProvider<Elem> Provider>
+template <seq_endpoint::provider::IsProviderInstOrRef<Elem> ProviderInstOrRef>
 constexpr void debug_deque::Cntr<Elem>::PushL(
-    this meta::IsNonConstWithoutReference auto&& self, seq_cntr::Tag,
-    size_t cnt, Provider&& provider, Cursor* dst_beg_cursor,
+    this meta::IsNonConstTypeWithoutReference auto&& self, seq_cntr::Tag,
+    size_t cnt, ProviderInstOrRef&& provider, Cursor* dst_beg_cursor,
     Cursor* dst_end_cursor) {
     detail::CheckCntr_(self);
 
@@ -524,10 +535,10 @@ constexpr void debug_deque::Cntr<Elem>::PushL(
 }
 
 template <meta::IsNonConstObjectType Elem>
-template <seq_endpoint::provider::IsProvider<Elem> Provider>
+template <seq_endpoint::provider::IsProviderInstOrRef<Elem> ProviderInstOrRef>
 constexpr void debug_deque::Cntr<Elem>::PushR(
-    this meta::IsNonConstWithoutReference auto&& self, seq_cntr::Tag,
-    size_t cnt, Provider&& provider, Cursor* dst_beg_cursor,
+    this meta::IsNonConstTypeWithoutReference auto&& self, seq_cntr::Tag,
+    size_t cnt, ProviderInstOrRef&& provider, Cursor* dst_beg_cursor,
     Cursor* dst_end_cursor) {
     detail::CheckCntr_(self);
 
@@ -569,10 +580,11 @@ constexpr void debug_deque::Cntr<Elem>::PushR(
 }
 
 template <meta::IsNonConstObjectType Elem>
-template <seq_endpoint::provider::IsProvider<Elem> Provider>
+template <seq_endpoint::provider::IsProviderInstOrRef<Elem> ProviderInstOrRef>
 constexpr void debug_deque::Cntr<Elem>::Insert(
-    this meta::IsNonConstWithoutReference auto&& self, seq_cntr::Tag,
-    Cursor* pos_cursor, size_t cnt, Provider&& provider, Cursor* dst_cursor) {
+    this meta::IsNonConstTypeWithoutReference auto&& self, seq_cntr::Tag,
+    Cursor* pos_cursor, size_t cnt, ProviderInstOrRef&& provider,
+    Cursor* dst_cursor) {
     detail::CheckCursor_(self, pos_cursor);
 
     auto* deque{ self.deque };
@@ -612,10 +624,10 @@ constexpr void debug_deque::Cntr<Elem>::Insert(
 }
 
 template <meta::IsNonConstObjectType Elem>
-template <seq_endpoint::acceptor::IsAcceptor<Elem> Acceptor>
+template <seq_endpoint::acceptor::IsAcceptorInstOrRef<Elem> AcceptorInstOrRef>
 constexpr void debug_deque::Cntr<Elem>::PopL(
-    this meta::IsNonConstWithoutReference auto&& self, seq_cntr::Tag,
-    size_t cnt, Acceptor&& acceptor, Cursor* dst_cursor) {
+    this meta::IsNonConstTypeWithoutReference auto&& self, seq_cntr::Tag,
+    size_t cnt, AcceptorInstOrRef&& acceptor, Cursor* dst_cursor) {
     detail::CheckCntr_(self);
 
     auto* deque{ self.deque };
@@ -649,10 +661,10 @@ constexpr void debug_deque::Cntr<Elem>::PopL(
 }
 
 template <meta::IsNonConstObjectType Elem>
-template <seq_endpoint::acceptor::IsAcceptor<Elem> Acceptor>
+template <seq_endpoint::acceptor::IsAcceptorInstOrRef<Elem> AcceptorInstOrRef>
 constexpr void debug_deque::Cntr<Elem>::PopR(
-    this meta::IsNonConstWithoutReference auto&& self, seq_cntr::Tag,
-    size_t cnt, Acceptor&& acceptor, Cursor* dst_cursor) {
+    this meta::IsNonConstTypeWithoutReference auto&& self, seq_cntr::Tag,
+    size_t cnt, AcceptorInstOrRef&& acceptor, Cursor* dst_cursor) {
     detail::CheckCntr_(self);
 
     auto* deque{ self.deque };
@@ -686,10 +698,10 @@ constexpr void debug_deque::Cntr<Elem>::PopR(
 }
 
 template <meta::IsNonConstObjectType Elem>
-template <seq_endpoint::acceptor::IsAcceptor<Elem> Acceptor>
+template <seq_endpoint::acceptor::IsAcceptorInstOrRef<Elem> AcceptorInstOrRef>
 constexpr void debug_deque::Cntr<Elem>::Erase(
-    this meta::IsNonConstWithoutReference auto&& self, seq_cntr::Tag,
-    Cursor* pos_cursor, size_t cnt, Acceptor&& acceptor) {
+    this meta::IsNonConstTypeWithoutReference auto&& self, seq_cntr::Tag,
+    Cursor* pos_cursor, size_t cnt, AcceptorInstOrRef&& acceptor) {
     detail::CheckCursor_(self, pos_cursor);
 
     auto* deque{ self.deque };
@@ -724,10 +736,10 @@ constexpr void debug_deque::Cntr<Elem>::Erase(
 }
 
 template <meta::IsNonConstObjectType Elem>
-template <seq_endpoint::acceptor::IsAcceptor<Elem> Acceptor>
+template <seq_endpoint::acceptor::IsAcceptorInstOrRef<Elem> AcceptorInstOrRef>
 constexpr void debug_deque::Cntr<Elem>::EraseAll(
-    this meta::IsNonConstWithoutReference auto&& self, seq_cntr::Tag,
-    Acceptor&& acceptor) {
+    this meta::IsNonConstTypeWithoutReference auto&& self, seq_cntr::Tag,
+    AcceptorInstOrRef&& acceptor) {
     detail::CheckCntr_(self);
 
     auto* deque{ self.deque };
@@ -753,6 +765,7 @@ constexpr void debug_deque::Cntr<Elem>::CopyCursor(this Cntr const& self,
                                                    Cursor const* src_cursor,
                                                    Cursor* dst_cursor) {
     detail::CheckCursor_(self, src_cursor);
+    ZETA_Core_DebugUtils_Diag_PromiseAssert(dst_cursor != nullptr);
 
     dst_cursor->idx = src_cursor->idx;
 
@@ -840,25 +853,6 @@ constexpr void debug_deque::Cntr<Elem>::CursorAdvanceR(this Cntr const& self,
                                             deque->size() - cursor->idx);
 
     cursor->idx += step;
-}
-
-constexpr debug_deque::Cursor::Cursor(seq_cntr::CursorLimit const& src_cursor) {
-    *this = src_cursor;
-}
-
-constexpr debug_deque::Cursor::operator seq_cntr::CursorLimit(
-    this Cursor const& self) {
-    seq_cntr::CursorLimit dst_cursor;
-
-    std::memcpy(&dst_cursor, &self, sizeof(Cursor));
-
-    return dst_cursor;
-}
-
-constexpr debug_deque::Cursor& debug_deque::Cursor::operator=(
-    seq_cntr::CursorLimit const& src_cursor) {
-    std::memcpy(this, &src_cursor, sizeof(Cursor));
-    return *this;
 }
 
 }  // namespace zeta::core

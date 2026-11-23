@@ -9,6 +9,18 @@ struct Tag {};
 
 template <typename Node>
 concept IsNode = requires(Node* n, Tag tag, size_t acc_size) {
+    requires meta::IsObjectType<Node>;
+
+    requires meta::IsSame<
+        meta::RemoveConstVolatileReference<decltype(Node::IsConst(
+            tag, meta::TypeWrapper<Node>{}))>,
+        bool>;
+
+    requires meta::IsSame<
+        meta::RemoveConstVolatileReference<decltype(Node::HasAccSize(
+            tag, meta::TypeWrapper<Node>{}))>,
+        bool>;
+
     requires meta::IsSame<
         meta::RemoveConstVolatileReference<decltype(n->GetP(tag))>, Node*>;
 
@@ -18,40 +30,32 @@ concept IsNode = requires(Node* n, Tag tag, size_t acc_size) {
     requires meta::IsSame<
         meta::RemoveConstVolatileReference<decltype(n->GetR(tag))>, Node*>;
 
-    requires meta::IsSame<
-        meta::RemoveConstVolatileReference<decltype(Node::IsConstType(
-            tag, meta::TypeWrapper<Node>{}))>,
-        bool>;
-
-    requires meta::IsSame<
-        meta::RemoveConstVolatileReference<decltype(Node::HasAccSize(
-            tag, meta::TypeWrapper<Node>{}))>,
-        bool>;
-
     requires meta::Implies(
-        !Node::IsConstType(tag, meta::TypeWrapper<Node>{}),
+        !Node::IsConst(tag, meta::TypeWrapper<Node>{}),
         requires { n->SetP(tag, n); });
 
     requires meta::Implies(
-        !Node::IsConstType(tag, meta::TypeWrapper<Node>{}),
+        !Node::IsConst(tag, meta::TypeWrapper<Node>{}),
         requires { n->SetL(tag, n); });
 
     requires meta::Implies(
-        !Node::IsConstType(tag, meta::TypeWrapper<Node>{}),
+        !Node::IsConst(tag, meta::TypeWrapper<Node>{}),
         requires { n->SetR(tag, n); });
 
     requires meta::Implies(
-        Node::HasAccSize(tag, meta::TypeWrapper<Node>{}),
-        meta::IsSame<
-            meta::RemoveConstVolatileReference<decltype(Node::GetNullAccSize(
-                tag, meta::TypeWrapper<Node>{}))>,
-            size_t>);
+        Node::HasAccSize(tag, meta::TypeWrapper<Node>{}), requires {
+            meta::IsSame<meta::RemoveConstVolatileReference<
+                             decltype(Node::GetNullAccSize(
+                                 tag, meta::TypeWrapper<Node>{}))>,
+                         size_t>;
+        });
 
     requires meta::Implies(
-        Node::HasAccSize(tag, meta::TypeWrapper<Node>{}),
-        meta::IsSame<
-            meta::RemoveConstVolatileReference<decltype(n->GetAccSize(tag))>,
-            size_t>);
+        Node::HasAccSize(tag, meta::TypeWrapper<Node>{}), requires {
+            meta::IsSame<meta::RemoveConstVolatileReference<
+                             decltype(n->GetAccSize(tag))>,
+                         size_t>;
+        });
 
     requires meta::Implies(
         Node::HasAccSize(tag, meta::TypeWrapper<Node>{}),
@@ -59,7 +63,7 @@ concept IsNode = requires(Node* n, Tag tag, size_t acc_size) {
 };
 
 template <IsNode Node>
-constexpr bool IsConstType();
+constexpr bool IsConst();
 
 template <IsNode Node>
 constexpr bool HasAccSize();

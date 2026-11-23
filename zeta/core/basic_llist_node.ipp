@@ -44,6 +44,18 @@ constexpr basic_llist_node::Node<NodeTplArgList>::Node()
 }
 
 template <NodeTplParamList>
+constexpr bool basic_llist_node::Node<NodeTplArgList>::IsConst(
+    llist::Tag, meta::TypeWrapper<Node>) {
+    return false;
+}
+
+template <NodeTplParamList>
+constexpr bool basic_llist_node::Node<NodeTplArgList>::IsConst(
+    llist::Tag, meta::TypeWrapper<Node const>) {
+    return true;
+}
+
+template <NodeTplParamList>
 constexpr basic_llist_node::Node<NodeTplArgList>*
 basic_llist_node::Node<NodeTplArgList>::GetLPtr(this Node& self) {
     return static_cast<Node*>(self.l.GetPtr(alignof(Node), &self));
@@ -56,6 +68,18 @@ basic_llist_node::Node<NodeTplArgList>::GetRPtr(this Node& self) {
 }
 
 template <NodeTplParamList>
+constexpr basic_llist_node::Node<NodeTplArgList>*
+basic_llist_node::Node<NodeTplArgList>::GetL(this Node& self, llist::Tag) {
+    return self.GetLPtr();
+}
+
+template <NodeTplParamList>
+constexpr basic_llist_node::Node<NodeTplArgList>*
+basic_llist_node::Node<NodeTplArgList>::GetR(this Node& self, llist::Tag) {
+    return self.GetRPtr();
+}
+
+template <NodeTplParamList>
 constexpr basic_llist_node::Node<NodeTplArgList> const*
 basic_llist_node::Node<NodeTplArgList>::GetLPtr(this Node const& self) {
     return const_cast<Node&>(self).GetLPtr();
@@ -65,6 +89,20 @@ template <NodeTplParamList>
 constexpr basic_llist_node::Node<NodeTplArgList> const*
 basic_llist_node::Node<NodeTplArgList>::GetRPtr(this Node const& self) {
     return const_cast<Node&>(self).GetRPtr();
+}
+
+template <NodeTplParamList>
+constexpr basic_llist_node::Node<NodeTplArgList> const*
+basic_llist_node::Node<NodeTplArgList>::GetL(this Node const& self,
+                                             llist::Tag) {
+    return self.GetLPtr();
+}
+
+template <NodeTplParamList>
+constexpr basic_llist_node::Node<NodeTplArgList> const*
+basic_llist_node::Node<NodeTplArgList>::GetR(this Node const& self,
+                                             llist::Tag) {
+    return self.GetRPtr();
 }
 
 template <NodeTplParamList>
@@ -96,69 +134,29 @@ constexpr void basic_llist_node::Node<NodeTplArgList>::SetRPtr(this Node& self,
 }
 
 template <NodeTplParamList>
+constexpr void basic_llist_node::Node<NodeTplArgList>::SetL(this Node& self,
+                                                            llist::Tag,
+                                                            Node* m) {
+    self.SetLPtr(m);
+}
+
+template <NodeTplParamList>
+constexpr void basic_llist_node::Node<NodeTplArgList>::SetR(this Node& self,
+                                                            llist::Tag,
+                                                            Node* m) {
+    self.SetRPtr(m);
+}
+
+template <NodeTplParamList>
 constexpr void basic_llist_node::Node<NodeTplArgList>::SetLColor(
-    this Node& self, unsigned color) {
+    this Node& self, llist::Tag, unsigned color) {
     self.l.SetColor(alignof(Node), &self, color);
 }
 
 template <NodeTplParamList>
 constexpr void basic_llist_node::Node<NodeTplArgList>::SetRColor(
-    this Node& self, unsigned color) {
+    this Node& self, llist::Tag, unsigned color) {
     self.r.SetColor(alignof(Node), &self, color);
-}
-
-template <NodeTplParamList>
-constexpr bool
-llist::NodeTraits<basic_llist_node::Node<NodeTplArgList>>::IsConstType() {
-    return false;
-}
-
-template <NodeTplParamList>
-constexpr bool
-llist::NodeTraits<basic_llist_node::Node<NodeTplArgList> const>::IsConstType() {
-    return true;
-}
-
-template <NodeTplParamList>
-basic_llist_node::Node<NodeTplArgList>*
-llist::NodeTraits<basic_llist_node::Node<NodeTplArgList>>::GetL(
-    basic_llist_node::Node<NodeTplArgList>* n) {
-    return n->GetLPtr();
-}
-
-template <NodeTplParamList>
-basic_llist_node::Node<NodeTplArgList> const*
-llist::NodeTraits<basic_llist_node::Node<NodeTplArgList> const>::GetL(
-    basic_llist_node::Node<NodeTplArgList> const* n) {
-    return n->GetLPtr();
-}
-
-template <NodeTplParamList>
-basic_llist_node::Node<NodeTplArgList>*
-llist::NodeTraits<basic_llist_node::Node<NodeTplArgList>>::GetR(
-    basic_llist_node::Node<NodeTplArgList>* n) {
-    return n->GetRPtr();
-}
-
-template <NodeTplParamList>
-basic_llist_node::Node<NodeTplArgList> const*
-llist::NodeTraits<basic_llist_node::Node<NodeTplArgList> const>::GetR(
-    basic_llist_node::Node<NodeTplArgList> const* n) {
-    return n->GetRPtr();
-}
-
-template <NodeTplParamList>
-constexpr void llist::NodeTraits<basic_llist_node::Node<NodeTplArgList>>::SetL(
-    basic_llist_node::Node<NodeTplArgList>* n,
-    basic_llist_node::Node<NodeTplArgList>* m) {
-    n->SetLPtr(m);
-}
-
-template <NodeTplParamList>
-constexpr void llist::NodeTraits<basic_llist_node::Node<NodeTplArgList>>::SetR(
-    basic_llist_node::Node<NodeTplArgList>* n,
-    basic_llist_node::Node<NodeTplArgList>* m) {
-    n->SetRPtr(m);
 }
 
 }  // namespace zeta::core

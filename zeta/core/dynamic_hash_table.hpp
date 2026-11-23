@@ -2,97 +2,103 @@
 
 #include <zeta/core/assoc_cntr.hpp>
 #include <zeta/core/basic_llist_node.hpp>
+#include <zeta/core/debug_utils/revision.hpp>
 #include <zeta/core/define.hpp>
 #include <zeta/core/generic_hash_table.hpp>
 #include <zeta/core/lifecycle.hpp>
 
-ZETA_Core_ClangdPreambleBarrier;
-
-#pragma push_macro("CntrTplParamList")
-#define CntrTplParamList(suffix)                                  \
-    typename HasherLike##suffix, typename ComparatorLike##suffix, \
-        typename SaltRandomEngineLike##suffix,                    \
-        typename NodeAllocatorLike##suffix,                       \
-        typename TableNodeAllocatorLike##suffix
-
-#pragma push_macro("CntrTplArgList")
-#define CntrTplArgList                                                   \
-    HasherLike, ComparatorLike, SaltRandomEngineLike, NodeAllocatorLike, \
-        TableNodeAllocatorLike
-
 namespace zeta::core::dynamic_hash_table {
 
-static_assert(alignof(void*) % 4 == 0);
+using LListNode = basic_llist_node::Node<void*, false, false>;
 
-using LListNode = basic_llist_node::Node<void*, meta::AutoValueWrapper<false>,
-                                         meta::AutoValueWrapper<false>>;
-
+template <meta::IsNonConstObjectType Elem_>
 struct Node {
+    using Elem = Elem_;
+
+#if ZETA_Core_DebugEnable
+    debug_utils::lifecycle_sanity::ObjHook obj_hook;
+#endif
+
     LListNode lln;
 
     generic_hash_table::Node ghtn;
 
-    unsigned char data[] __attribute__((aligned(max_align)));
+    union {
+        Elem elem;
+    };
 
-    constexpr void Construct();
+#if ZETA_Core_DebugEnable
+    constexpr Node();
+#endif
+
+    constexpr ~Node();
 };
 
-template <typename ElemHasherLike>
-struct NodeHasherWrapper {
-    ElemHasherLike elem_hasher;
+template <meta::IsNonConstObjectType Elem_,
+          hash::IsHasherLike<Elem_> HasherLike_>
+struct HasherWrapper {
+    using Elem       = Elem_;
+    using HasherLike = HasherLike_;
 
-    template <typename... Args>
-    constexpr void Construct(Args&&... args);
+    HasherLike hasher;
 
-    constexpr void Destruct();
-
-    constexpr unsigned long long Hash(generic_hash_table::Node const* ghtn,
-                                      unsigned long long salt) const;
+    template <typename Key>
+    constexpr unsigned long long Hash(this HasherWrapper const& self, hash::Tag,
+                                      Key const& key, unsigned long long salt);
 };
 
-template <typename ElemComparatorLike>
-struct NodeComparatorWrapper {
-    ElemComparatorLike elem_cmptr;
+template <meta::IsNonConstObjectType Elem_,
+          comparison::IsComparatorLike<Elem_, Elem_> ComparatorLike_>
+struct ComparatorWrapper {
+    using Elem           = Elem_;
+    using ComparatorLike = ComparatorLike_;
 
-    constexpr ~NodeComparatorWrapper();
+    ComparatorLike cmptr;
 
-    template <comparison::IsOpTag OpTag>
-    constexpr auto Compare(OpTag, generic_hash_table::Node const* ghtn_a,
-                           generic_hash_table::Node const* ghtn_b) const;
-};
-
-template <typename KeyElemComparatorLike>
-struct KeyNodeComparatorWrapper {
-    KeyElemComparatorLike key_elem_cmptr;
-
-    template <comparison::IsOpTag OpTag>
-    constexpr auto Compare(OpTag, void const* key_a,
-                           generic_hash_table::Node const* ghtn_b) const;
+    template <comparison::IsOpTag OpTag, typename A, typename B>
+    constexpr auto Compare(this ComparatorWrapper const& self, comparison::Tag,
+                           OpTag op, A const& a, B const& b);
 };
 
 struct Cursor {
-    void const* cntr;
     LListNode* lln;
+
+#if ZETA_Core_DebugEnable
+    debug_utils::revision::Stamp stamp;
+#endif
+
+    constexpr bool operator==(Cursor const&) const = default;
+    constexpr bool operator!=(Cursor const&) const = default;
 };
 
-template <CntrTplParamList(_)>
+template <meta::IsNonConstObjectType Elem_,
+          hash::IsHasherLike<Elem_> HasherLike_,
+          comparison::IsComparatorLike<Elem_, Elem_> ComparatorLike_,
+          typename SaltRandomEngineLike_,
+          allocator::IsAllocatorLike NodeAllocatorLike_,
+          allocator::IsAllocatorLike TableNodeAllocatorLike_>
 struct Cntr {
-    using HasherLike = HasherLike_;
-    using ComparatorLike = ComparatorLike_;
-    using SaltRandomEngineLike = SaltRandomEngineLike_;
-    using NodeAllocatorLike = NodeAllocatorLike_;
+    using Elem                   = Elem_;
+    using HasherLike             = HasherLike_;
+    using ComparatorLike         = ComparatorLike_;
+    using SaltRandomEngineLike   = SaltRandomEngineLike_;
+    using NodeAllocatorLike      = NodeAllocatorLike_;
     using TableNodeAllocatorLike = TableNodeAllocatorLike_;
 
-    size_t elem_size;
+    using GHT =
+        generic_hash_table::Cntr<HasherWrapper<Elem, HasherLike>,
+                                 ComparatorWrapper<Elem, ComparatorLike>,
+                                 SaltRandomEngineLike, TableNodeAllocatorLike>;
 
-    generic_hash_table::Cntr<NodeHasherWrapper<HasherLike>,
-                             NodeComparatorWrapper<ComparatorLike>,
-                             SaltRandomEngineLike, TableNodeAllocatorLike>
-        ght;
+    GHT ght;
 
-    LListNode* lln;
+    LListNode* lln_head;
 
     NodeAllocatorLike node_alctr_like;
+
+#if ZETA_Core_DebugEnable
+    debug_utils::revision::Stamp stamp;
+#endif
 
     template <typename ElemHasherLikeConstructArg,
               typename ElemComparatorLikeConstructArg,
@@ -100,7 +106,6 @@ struct Cntr {
               typename TableNodeAllocatorLikeConstructArg,
               typename NodeAllocatorLikeConstructArg>
     constexpr Cntr(
-        size_t elem_size,
         generic_hash_table::RehashingConfig const& rehashing_config,
         ElemHasherLikeConstructArg&& elem_hasher_construct_arg,
         ElemComparatorLikeConstructArg&& elem_cmptr_construct_arg,
@@ -110,21 +115,29 @@ struct Cntr {
 
     constexpr ~Cntr();
 
+    static constexpr meta::TypeWrapper<Elem> GetElemType(assoc_cntr::Tag);
+
+    static constexpr meta::TypeWrapper<Cursor> GetCursorType(assoc_cntr::Tag);
+
+    template <meta::IsAnySame<Cntr&, Cntr&&> TargetCntr>
     static constexpr assoc_cntr::capability::Flag
         GetStaticEnabledCapabilityFlag(assoc_cntr::Tag,
-                                       meta::TypeWrapper<Cntr>);
+                                       meta::TypeWrapper<TargetCntr>);
 
+    template <meta::IsAnySame<Cntr const&, Cntr const&&> TargetCntr>
     static constexpr assoc_cntr::capability::Flag
         GetStaticEnabledCapabilityFlag(assoc_cntr::Tag,
-                                       meta::TypeWrapper<Cntr const>);
+                                       meta::TypeWrapper<TargetCntr>);
 
+    template <meta::IsAnySame<Cntr&, Cntr&&> TargetCntr>
     static constexpr assoc_cntr::capability::Flag
         GetStaticDisabledCapabilityFlag(assoc_cntr::Tag,
-                                        meta::TypeWrapper<Cntr>);
+                                        meta::TypeWrapper<TargetCntr>);
 
+    template <meta::IsAnySame<Cntr const&, Cntr const&&> TargetCntr>
     static constexpr assoc_cntr::capability::Flag
         GetStaticDisabledCapabilityFlag(assoc_cntr::Tag,
-                                        meta::TypeWrapper<Cntr const>);
+                                        meta::TypeWrapper<TargetCntr>);
 
     static constexpr assoc_cntr::capability::Flag
         GetDynamicEnabledCapabilityFlag(assoc_cntr::Tag);
@@ -133,13 +146,6 @@ struct Cntr {
         GetDynamicDisabledCapabilityFlag(assoc_cntr::Tag);
 
     constexpr void* GetReferedInstPtr(this Cntr const& self, assoc_cntr::Tag);
-
-    static constexpr meta::TypeWrapper<Cursor> GetCursorType(
-        assoc_cntr::Tag, meta::TypeWrapper<Cntr>);
-
-    constexpr size_t GetCursorSize(this Cntr const& self, assoc_cntr::Tag);
-
-    constexpr size_t GetElemSize(this Cntr const& self, assoc_cntr::Tag);
 
     constexpr size_t GetElemCnt(this Cntr const& self, assoc_cntr::Tag);
 
@@ -151,60 +157,57 @@ struct Cntr {
     constexpr void GetRBCursor(this Cntr const& self, assoc_cntr::Tag,
                                Cursor* dst_cursor);
 
-    constexpr void PeekL(this auto& self, assoc_cntr::Tag, bool lazy_copy_elem,
-                         assoc_cntr::ElemPtrView* dst_elem_ptr_view,
-                         Cursor* dst_cursor, void* dst_elem);
+    constexpr void PeekL(this auto&& self, assoc_cntr::Tag, Cursor* dst_cursor,
+                         resolving::Packet<Elem, Elem>* resolving_packet);
 
-    constexpr void PeekR(this auto& self, assoc_cntr::Tag, bool lazy_copy_elem,
-                         assoc_cntr::ElemPtrView* dst_elem_ptr_view,
-                         Cursor* dst_cursor, void* dst_elem);
+    constexpr void PeekR(this auto&& self, assoc_cntr::Tag, Cursor* dst_cursor,
+                         resolving::Packet<Elem, Elem>* resolving_packet);
 
-    constexpr void Derefer(this auto& self, assoc_cntr::Tag,
-                           Cursor const* pos_cursor, bool lazy_copy_elem,
-                           assoc_cntr::ElemPtrView* dst_elem_ptr_view,
-                           void* dst_elem);
+    constexpr void Derefer(this auto&& self, assoc_cntr::Tag,
+                           Cursor const* pos_cursor,
+                           resolving::Packet<Elem, Elem>* resolving_packet);
 
-    constexpr void Find(this auto& self, assoc_cntr::Tag, void const* elem,
-                        bool lazy_copy_elem,
-                        assoc_cntr::ElemPtrView* dst_elem_ptr_view,
-                        Cursor* dst_cursor, void* dst_elem);
+    template <typename Key>
+    constexpr bool Find(this auto&& self, assoc_cntr::Tag, Key const& key,
+                        Cursor* dst_cursor,
+                        resolving::Packet<Elem, Elem>* resolving_packet);
 
     template <
-        hash::CanHash<void const*> KeyHasher,
-        comparison::CanCompare<void const*, void const*> KeyElemComparator>
-    constexpr void Find(this auto& self, assoc_cntr::Tag, void const* key,
-                        KeyHasher const& key_hasher,
-                        KeyElemComparator const& key_elem_cmptr,
-                        bool lazy_copy_elem,
-                        assoc_cntr::ElemPtrView* dst_elem_ptr_view,
-                        Cursor* dst_cursor, void* dst_elem);
+        seq_endpoint::provider::IsProviderInstOrRef<Elem> ProviderInstOrRef>
+    constexpr void Write(this meta::IsNonConstTypeWithoutReference auto&& self,
+                         assoc_cntr::Tag, Cursor* pos_cursor,
+                         ProviderInstOrRef&& provider, Cursor* dst_cursor);
 
-    template <assoc_cntr::IsWriter Provider>
-    constexpr void Insert(this Cntr& self, assoc_cntr::Tag, void const* elem,
-                          Provider&& writer, Cursor* dst_cursor);
+    template <typename Key, seq_endpoint::provider::IsProviderInstOrRef<Elem>
+                                ProviderInstOrRef>
+    constexpr void Insert(this meta::IsNonConstTypeWithoutReference auto&& self,
+                          assoc_cntr::Tag, Key const& key,
+                          ProviderInstOrRef&& provider, Cursor* dst_cursor,
+                          resolving::Packet<Elem, Elem>* resolving_packet);
 
     template <
-        hash::CanHash<void const*> KeyHasher,
-        comparison::CanCompare<void const*, void const*> KeyElemComparator,
-        assoc_cntr::IsWriter Provider>
-    constexpr void Insert(this Cntr& self, assoc_cntr::Tag, void const* key,
-                          KeyHasher const& key_hasher,
-                          KeyElemComparator const& key_elem_cmptr,
-                          Provider&& writer, Cursor* dst_cursor);
+        seq_endpoint::acceptor::IsAcceptorInstOrRef<Elem> AcceptorInstOrRef>
+    constexpr void PopL(this meta::IsNonConstTypeWithoutReference auto&& self,
+                        assoc_cntr::Tag, size_t cnt,
+                        AcceptorInstOrRef&& acceptor, Cursor* dst_cursor);
 
-    template <assoc_cntr::IsReader acceptor>
-    constexpr void PopL(this Cntr& self, assoc_cntr::Tag, size_t cnt,
-                        Acceptor&& reader);
+    template <
+        seq_endpoint::acceptor::IsAcceptorInstOrRef<Elem> AcceptorInstOrRef>
+    constexpr void PopR(this meta::IsNonConstTypeWithoutReference auto&& self,
+                        assoc_cntr::Tag, size_t cnt,
+                        AcceptorInstOrRef&& acceptor, Cursor* dst_cursor);
 
-    template <assoc_cntr::IsReader acceptor>
-    constexpr void PopR(this Cntr& self, assoc_cntr::Tag, size_t cnt,
-                        Acceptor&& reader);
+    template <
+        seq_endpoint::acceptor::IsAcceptorInstOrRef<Elem> AcceptorInstOrRef>
+    constexpr void Erase(this meta::IsNonConstTypeWithoutReference auto&& self,
+                         assoc_cntr::Tag, Cursor* pos_cursor, size_t cnt,
+                         AcceptorInstOrRef&& acceptor);
 
-    template <assoc_cntr::IsReader acceptor>
-    constexpr void Erase(this Cntr& self, assoc_cntr::Tag, Cursor* pos_cursor,
-                         size_t cnt, Acceptor&& reader);
-
-    constexpr void EraseAll(this Cntr& self, assoc_cntr::Tag);
+    template <
+        seq_endpoint::acceptor::IsAcceptorInstOrRef<Elem> AcceptorInstOrRef>
+    constexpr void EraseAll(
+        this meta::IsNonConstTypeWithoutReference auto&& self, assoc_cntr::Tag,
+        AcceptorInstOrRef&& acceptor);
 
     constexpr void CopyCursor(this Cntr const& self, assoc_cntr::Tag,
                               Cursor* src_cursor, Cursor* dst_cursor);
@@ -219,13 +222,18 @@ struct Cntr {
     constexpr void CursorStepR(this Cntr const& self, assoc_cntr::Tag,
                                Cursor* cursor);
 
-    constexpr auto GetEffFactor(this Cntr& self, assoc_cntr::Tag);
+    constexpr void CursorAdvanceL(this Cntr const& self, assoc_cntr::Tag,
+                                  Cursor* cursor, size_t step);
 
-    static constexpr void SanityCheck(
-        void const* self, debug_utils::sanity::SanityCheckScope scope);
+    constexpr void CursorAdvanceR(this Cntr const& self, assoc_cntr::Tag,
+                                  Cursor* cursor, size_t step);
+
+    constexpr auto GetEffFactor(this Cntr const& self, assoc_cntr::Tag);
+
+    constexpr void SanityCheck(
+        this Cntr const& self,
+        debug_utils::mem_recording::MemRecorder& scanned_ght_node_recorder,
+        debug_utils::mem_recording::MemRecorder& scanned_elem_node_recorder);
 };
 
 }  // namespace zeta::core::dynamic_hash_table
-
-#pragma pop_macro("CntrTplParamList")
-#pragma pop_macro("CntrTplArgList")

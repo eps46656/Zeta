@@ -169,81 +169,76 @@ struct alignas(max_align_t) CursorLimit {
 
 struct Tag {};
 
-#pragma push_macro("Elem")
+#pragma push_macro("ElemOf")
 // NOLINTNEXTLINE(cppcoreguidelines-macro-usage)
-#define Elem(CntrType)                                                      \
-    zeta::core::meta::GetTypeWrapperType<                                   \
-        decltype(zeta::core::meta::RemoveConstVolatileReference<CntrType>:: \
-                     GetElemType(zeta::core::seq_cntr::Tag{},               \
-                                 zeta::core::meta::TypeWrapper<CntrType>{}))>
+#define ElemOf(CntrInstOrRef)                                              \
+    zeta::core::meta::GetTypeWrapperType<                                  \
+        decltype(zeta::core::meta::RemoveQual<CntrInstOrRef>::GetElemType( \
+            zeta::core::seq_cntr::Tag{}))>
 
-#pragma push_macro("Cursor")
+#pragma push_macro("CursorOf")
 // NOLINTNEXTLINE(cppcoreguidelines-macro-usage)
-#define Cursor(CntrType)                                                    \
-    zeta::core::meta::GetTypeWrapperType<                                   \
-        decltype(zeta::core::meta::RemoveConstVolatileReference<CntrType>:: \
-                     GetCursorType(                                         \
-                         zeta::core::seq_cntr::Tag{},                       \
-                         zeta::core::meta::TypeWrapper<CntrType>{}))>
+#define CursorOf(CntrInstOrRef)                          \
+    zeta::core::meta::GetTypeWrapperType<                \
+        decltype(zeta::core::meta::RemoveConstReference< \
+                 CntrInstOrRef>::GetCursorType(zeta::core::seq_cntr::Tag{}))>
 
 #pragma push_macro("RequiresMethod")
 // NOLINTNEXTLINE(cppcoreguidelines-macro-usage)
 #define RequiresMethod(cap, method, ret, ...)                                  \
-    requires {                                                                 \
-        requires(                                                              \
-            (meta::RemoveReferenceFromType<Cntr>::                             \
-                 GetStaticDisabledCapabilityFlag(tag,                          \
-                                                 meta::TypeWrapper<Cntr>{}) &  \
-             (static_cast<capability::Flag>(1)                                 \
-              << meta::EnumToUnderlying(capability::Kind::cap))) != 0 ||       \
+    requires meta::Implies(                                                    \
+        (meta::RemoveConstReference<CntrRef>::GetStaticDisabledCapabilityFlag( \
+             tag, meta::TypeWrapper<CntrRef>{}) &                              \
+         (static_cast<capability::Flag>(1)                                     \
+          << meta::EnumToUnderlying(capability::Kind::cap))) == 0,             \
+        requires {                                                             \
             meta::IsMatched<meta::RemoveReferenceFromType<                     \
-                                decltype(static_cast<meta::Conditional<        \
-                                             meta::IsRightReferenceType<Cntr>, \
-                                             Cntr&&, Cntr&>>(cntr)             \
-                                             .method(tag, __VA_ARGS__))>,      \
-                            decltype(ret)>);                                   \
-    }
+                                decltype(static_cast<CntrRef>(cntr).method(    \
+                                    tag, __VA_ARGS__))>,                       \
+                            decltype(ret)>;                                    \
+        })
 
-template <typename Cntr>
-concept IsSeqCntr = requires(
-    Cntr cntr, Tag tag, meta::TypeWrapper<Cntr> cntr_type_wrapper,
-    bool bool_val, size_t size_val, Cursor(Cntr) * cursor_ptr,
-    resolving::Packet<meta::RemoveConst<Elem(Cntr)>,
-                      meta::RemoveConst<Elem(Cntr)>>* resolving_packet_ptr,
+template <typename CntrRef>
+concept IsSeqCntrRef_ = requires(
+    CntrRef cntr, Tag tag, meta::TypeWrapper<CntrRef> cntr_qual_wrapper,
+    bool bool_val, size_t size_val, CursorOf(CntrRef) * cursor_ptr,
+    resolving::Packet<ElemOf(CntrRef), ElemOf(CntrRef)>* resolving_packet_ptr,
     seq_endpoint::acceptor::ArchetypeAcceptor acceptor,
     seq_endpoint::provider::ArchetypeProvider provider,
     comparison::Ordering ordering_val, meta::AlwaysMatchedTag unused) {
-    requires meta::IsReferenceType<Cntr>;
+    requires meta::IsQualType<CntrRef>;
+
+    // -------------------------------------------------------------------------
+
+    requires meta::IsNonQualObjectType<meta::GetTypeWrapperType<
+        decltype(meta::RemoveConstReference<CntrRef>::GetElemType(Tag{}))>>;
+
+    requires meta::IsNonQualObjectType<meta::GetTypeWrapperType<
+        decltype(meta::RemoveConstReference<CntrRef>::GetCursorType(tag))>>;
+
+    // -------------------------------------------------------------------------
 
     requires meta::IsSame<meta::RemoveReferenceFromType<
-                              decltype(meta::RemoveReferenceFromType<Cntr>::
+                              decltype(meta::RemoveConstReference<CntrRef>::
                                            GetStaticEnabledCapabilityFlag(
-                                               tag, cntr_type_wrapper))>,
+                                               tag, cntr_qual_wrapper))>,
                           capability::Flag>;
 
-    requires(meta::RemoveReferenceFromType<
-                 Cntr>::GetStaticEnabledCapabilityFlag(tag, cntr_type_wrapper) &
-             capability::empty_cap_flag) == capability::empty_cap_flag;
-
-    requires(meta::RemoveReferenceFromType<
-                 Cntr>::GetStaticEnabledCapabilityFlag(tag, cntr_type_wrapper) |
-             capability::full_cap_flag) == capability::full_cap_flag;
+    requires quad_cap_sys::CheckFlag(
+        capability::config,
+        meta::RemoveConstReference<CntrRef>::GetStaticEnabledCapabilityFlag(
+            tag, cntr_qual_wrapper));
 
     requires meta::IsSame<meta::RemoveReferenceFromType<
-                              decltype(meta::RemoveReferenceFromType<Cntr>::
+                              decltype(meta::RemoveReferenceFromType<CntrRef>::
                                            GetStaticDisabledCapabilityFlag(
-                                               tag, cntr_type_wrapper))>,
+                                               tag, cntr_qual_wrapper))>,
                           capability::Flag>;
 
-    requires(meta::RemoveReferenceFromType<
-                 Cntr>::GetStaticDisabledCapabilityFlag(tag,
-                                                        cntr_type_wrapper) &
-             capability::empty_cap_flag) == capability::empty_cap_flag;
-
-    requires(meta::RemoveReferenceFromType<
-                 Cntr>::GetStaticDisabledCapabilityFlag(tag,
-                                                        cntr_type_wrapper) |
-             capability::full_cap_flag) == capability::full_cap_flag;
+    requires quad_cap_sys::CheckFlag(
+        capability::config,
+        meta::RemoveConstReference<CntrRef>::GetStaticDisabledCapabilityFlag(
+            tag, cntr_qual_wrapper));
 
     requires meta::IsSame<
         meta::RemoveReferenceFromType<
@@ -255,22 +250,12 @@ concept IsSeqCntr = requires(
             decltype(cntr.GetDynamicDisabledCapabilityFlag(tag))>,
         capability::Flag>;
 
-    requires(meta::RemoveReferenceFromType<
-                 Cntr>::GetStaticEnabledCapabilityFlag(tag, cntr_type_wrapper) &
-             meta::RemoveReferenceFromType<
-                 Cntr>::GetStaticDisabledCapabilityFlag(tag,
-                                                        cntr_type_wrapper)) ==
-                capability::empty_cap_flag;
-
-    // -------------------------------------------------------------------------
-
-    requires meta::IsObjectType<meta::GetTypeWrapperType<
-        decltype(meta::RemoveReferenceFromType<Cntr>::GetElemType(
-            Tag{}, cntr_type_wrapper))>>;
-
-    requires meta::IsTypeWrapper<
-        decltype(meta::RemoveReferenceFromType<Cntr>::GetCursorType(
-            tag, cntr_type_wrapper))>;
+    requires quad_cap_sys::CheckFlags(
+        capability::config,
+        meta::RemoveConstReference<CntrRef>::GetStaticEnabledCapabilityFlag(
+            tag, cntr_qual_wrapper),
+        meta::RemoveConstReference<CntrRef>::GetStaticDisabledCapabilityFlag(
+            tag, cntr_qual_wrapper));
 
     // -------------------------------------------------------------------------
 
@@ -280,43 +265,43 @@ concept IsSeqCntr = requires(
 
     // -------------------------------------------------------------------------
 
-    requires RequiresMethod(  //
-        GetElemCnt,           // capability
-        GetElemCnt,           // method
-                              //
-        size_val              // ret
+    RequiresMethod(  //
+        GetElemCnt,  // capability
+        GetElemCnt,  // method
+                     //
+        size_val     // ret
     );
 
-    requires RequiresMethod(  //
-        GetMaxElemCnt,        // capability
-        GetMaxElemCnt,        // method
-                              //
-        size_val              // ret
-    );
-
-    // -------------------------------------------------------------------------
-
-    requires RequiresMethod(  //
-        GetLBCursor,          // capability
-        GetLBCursor,          // method
-                              //
-        unused,               // ret
-                              //
-        cursor_ptr            // cursor
-    );
-
-    requires RequiresMethod(  //
-        GetRBCursor,          // capability
-        GetRBCursor,          // method
-                              //
-        unused,               // ret
-                              //
-        cursor_ptr            // cursor
+    RequiresMethod(     //
+        GetMaxElemCnt,  // capability
+        GetMaxElemCnt,  // method
+                        //
+        size_val        // ret
     );
 
     // -------------------------------------------------------------------------
 
-    requires RequiresMethod(  //
+    RequiresMethod(   //
+        GetLBCursor,  // capability
+        GetLBCursor,  // method
+                      //
+        unused,       // ret
+                      //
+        cursor_ptr    // cursor
+    );
+
+    RequiresMethod(   //
+        GetRBCursor,  // capability
+        GetRBCursor,  // method
+                      //
+        unused,       // ret
+                      //
+        cursor_ptr    // cursor
+    );
+
+    // -------------------------------------------------------------------------
+
+    RequiresMethod(           //
         PeekL,                // capability
         PeekL,                // method
                               //
@@ -328,7 +313,7 @@ concept IsSeqCntr = requires(
 
     // -------------------------------------------------------------------------
 
-    requires RequiresMethod(  //
+    RequiresMethod(           //
         PeekR,                // capability
         PeekR,                // method
                               //
@@ -340,7 +325,7 @@ concept IsSeqCntr = requires(
 
     // -------------------------------------------------------------------------
 
-    requires RequiresMethod(  //
+    RequiresMethod(           //
         Refer,                // capability
         Refer,                // method
                               //
@@ -353,7 +338,7 @@ concept IsSeqCntr = requires(
 
     // -------------------------------------------------------------------------
 
-    requires RequiresMethod(  //
+    RequiresMethod(           //
         Derefer,              // capability
         Derefer,              // method
                               //
@@ -365,379 +350,422 @@ concept IsSeqCntr = requires(
 
     // -------------------------------------------------------------------------
 
-    requires RequiresMethod(  //
-        Read,                 // capability
-        Read,                 // method
-                              //
-        unused,               // ret
-                              //
-        cursor_ptr,           // pos_cursor
-        size_val,             // cnt
-        acceptor,             // acceptor
-        cursor_ptr            // dst_cursor
+    RequiresMethod(  //
+        Read,        // capability
+        Read,        // method
+                     //
+        unused,      // ret
+                     //
+        cursor_ptr,  // pos_cursor
+        size_val,    // cnt
+        acceptor,    // acceptor
+        cursor_ptr   // dst_cursor
     );
 
-    requires RequiresMethod(  //
-        Write,                // capability
-        Write,                // method
-                              //
-        unused,               // ret
-                              //
-        cursor_ptr,           // pos_cursor, point to original position
-        size_val,             // cnt
-        provider,             // provider
-        cursor_ptr            // dst_cursor, optional, point
-                              // to final position after write
+    RequiresMethod(  //
+        Write,       // capability
+        Write,       // method
+                     //
+        unused,      // ret
+                     //
+        cursor_ptr,  // pos_cursor, point to original position
+        size_val,    // cnt
+        provider,    // provider
+        cursor_ptr   // dst_cursor, optional, point
+                     // to final position after write
     );
 
-    requires RequiresMethod(  //
-        ReadWrite,            // capability
-        ReadWrite,            // method
-                              //
-        unused,               // ret
-                              //
-        cursor_ptr,           // pos_cursor
-        size_val,             // cnt
-        acceptor,             // acceptor
-        cursor_ptr            // dst_cursor
+    RequiresMethod(  //
+        ReadWrite,   // capability
+        ReadWrite,   // method
+                     //
+        unused,      // ret
+                     //
+        cursor_ptr,  // pos_cursor
+        size_val,    // cnt
+        acceptor,    // acceptor
+        cursor_ptr   // dst_cursor
     );
 
-    requires RequiresMethod(  //
-        PushL,                // capability
-        PushL,                // method
-                              //
-        unused,               // ret
-                              //
-        size_val,             // cnt
-        provider,             // provider
-        cursor_ptr,           // dst_beg_cursor
-        cursor_ptr            // dst_end_cursor
+    RequiresMethod(  //
+        PushL,       // capability
+        PushL,       // method
+                     //
+        unused,      // ret
+                     //
+        size_val,    // cnt
+        provider,    // provider
+        cursor_ptr,  // dst_beg_cursor
+        cursor_ptr   // dst_end_cursor
     );
 
-    requires RequiresMethod(  //
-        PushR,                // capability
-        PushR,                // method
-                              //
-        unused,               // ret
-                              //
-        size_val,             // cnt
-        provider,             // provider
-        cursor_ptr,           // dst_beg_cursor
-        cursor_ptr            // dst_end_cursor
+    RequiresMethod(  //
+        PushR,       // capability
+        PushR,       // method
+                     //
+        unused,      // ret
+                     //
+        size_val,    // cnt
+        provider,    // provider
+        cursor_ptr,  // dst_beg_cursor
+        cursor_ptr   // dst_end_cursor
     );
 
-    requires RequiresMethod(  //
-        Insert,               // capability
-        Insert,               // method
-                              //
-        unused,               // ret
-                              //
-        cursor_ptr,           // pos_cursor
-        size_val,             // cnt
-        provider,             // provider
-        cursor_ptr            // dst_cursor
-    );
-
-    // -------------------------------------------------------------------------
-
-    requires RequiresMethod(  //
-        PopL,                 // capability
-        PopL,                 // method
-                              //
-        unused,               // ret
-                              //
-        size_val,             // cnt
-        acceptor,             // acceptor
-        cursor_ptr            // dst_cursor, optional
-    );
-
-    requires RequiresMethod(  //
-        PopR,                 // capability
-        PopR,                 // method
-                              //
-        unused,               // ret
-                              //
-        size_val,             // cnt
-        acceptor,             // acceptor
-        cursor_ptr            // dst_cursor, optional
-    );
-
-    requires RequiresMethod(  //
-        Erase,                // capability
-        Erase,                // method
-                              //
-        unused,               // ret
-                              //
-        cursor_ptr,           // pos_cursor
-        size_val,             // cnt
-        acceptor              // acceptor
-    );
-
-    requires RequiresMethod(  //
-        EraseAll,             // capability
-        EraseAll,             // method
-                              //
-        unused,               // ret
-                              //
-        acceptor              // acceptor
+    RequiresMethod(  //
+        Insert,      // capability
+        Insert,      // method
+                     //
+        unused,      // ret
+                     //
+        cursor_ptr,  // pos_cursor
+        size_val,    // cnt
+        provider,    // provider
+        cursor_ptr   // dst_cursor
     );
 
     // -------------------------------------------------------------------------
 
-    requires RequiresMethod(  //
-        CopyCursor,           // capability
-        CopyCursor,           // method
-                              //
-        unused,               // ret
-                              //
-        cursor_ptr,           // src_cursor
-        cursor_ptr            // dst_cursor
+    RequiresMethod(  //
+        PopL,        // capability
+        PopL,        // method
+                     //
+        unused,      // ret
+                     //
+        size_val,    // cnt
+        acceptor,    // acceptor
+        cursor_ptr   // dst_cursor, optional
     );
 
-    requires RequiresMethod(  //
-        AreEqualCursor,       // capability
-        AreEqualCursor,       // method
-                              //
-        bool_val,             //
-                              //
-        cursor_ptr,           // cursor_a
-        cursor_ptr            // cursor_b
+    RequiresMethod(  //
+        PopR,        // capability
+        PopR,        // method
+                     //
+        unused,      // ret
+                     //
+        size_val,    // cnt
+        acceptor,    // acceptor
+        cursor_ptr   // dst_cursor, optional
     );
 
-    requires RequiresMethod(  //
-        CompareCursor,        // capability
-        CompareCursor,        // method
-                              //
-        ordering_val,         //
-                              //
-        cursor_ptr,           // cursor_a
-        cursor_ptr            // cursor_b
+    RequiresMethod(  //
+        Erase,       // capability
+        Erase,       // method
+                     //
+        unused,      // ret
+                     //
+        cursor_ptr,  // pos_cursor
+        size_val,    // cnt
+        acceptor     // acceptor
     );
 
-    requires RequiresMethod(  //
-        GetCursorDist,        // capability
-        GetCursorDist,        // method
-                              //
-        size_val,             //
-                              //
-        cursor_ptr,           // cursor_a
-        cursor_ptr            // cursor_b
+    RequiresMethod(  //
+        EraseAll,    // capability
+        EraseAll,    // method
+                     //
+        unused,      // ret
+                     //
+        acceptor     // acceptor
     );
 
-    requires RequiresMethod(  //
-        GetCursorIdx,         // capability
-        GetCursorIdx,         // method
-                              //
-        size_val,             //
-                              //
-        cursor_ptr            // cursor
+    // -------------------------------------------------------------------------
+
+    RequiresMethod(  //
+        CopyCursor,  // capability
+        CopyCursor,  // method
+                     //
+        unused,      // ret
+                     //
+        cursor_ptr,  // src_cursor
+        cursor_ptr   // dst_cursor
     );
 
-    requires RequiresMethod(  //
-        CursorStepL,          // capability
-        CursorStepL,          // method
-                              //
-        unused,               // ret
-                              //
-        cursor_ptr            // cursor
+    RequiresMethod(      //
+        AreEqualCursor,  // capability
+        AreEqualCursor,  // method
+                         //
+        bool_val,        //
+                         //
+        cursor_ptr,      // cursor_a
+        cursor_ptr       // cursor_b
     );
 
-    requires RequiresMethod(  //
-        CursorStepR,          // capability
-        CursorStepR,          // method
-                              //
-        unused,               // ret
-                              //
-        cursor_ptr            // cursor
+    RequiresMethod(     //
+        CompareCursor,  // capability
+        CompareCursor,  // method
+                        //
+        ordering_val,   //
+                        //
+        cursor_ptr,     // cursor_a
+        cursor_ptr      // cursor_b
     );
 
-    requires RequiresMethod(  //
-        CursorAdvanceL,       // capability
-        CursorAdvanceL,       // method
-                              //
-        unused,               // ret
-                              //
-        cursor_ptr,           // cursor
-        size_val              // step
+    RequiresMethod(     //
+        GetCursorDist,  // capability
+        GetCursorDist,  // method
+                        //
+        size_val,       //
+                        //
+        cursor_ptr,     // cursor_a
+        cursor_ptr      // cursor_b
     );
 
-    requires RequiresMethod(  //
-        CursorAdvanceR,       // capability
-        CursorAdvanceR,       // method
-                              //
-        unused,               // ret
-                              //
-        cursor_ptr,           // cursor
-        size_val              // step
+    RequiresMethod(    //
+        GetCursorIdx,  // capability
+        GetCursorIdx,  // method
+                       //
+        size_val,      //
+                       //
+        cursor_ptr     // cursor
+    );
+
+    RequiresMethod(   //
+        CursorStepL,  // capability
+        CursorStepL,  // method
+                      //
+        unused,       // ret
+                      //
+        cursor_ptr    // cursor
+    );
+
+    RequiresMethod(   //
+        CursorStepR,  // capability
+        CursorStepR,  // method
+                      //
+        unused,       // ret
+                      //
+        cursor_ptr    // cursor
+    );
+
+    RequiresMethod(      //
+        CursorAdvanceL,  // capability
+        CursorAdvanceL,  // method
+                         //
+        unused,          // ret
+                         //
+        cursor_ptr,      // cursor
+        size_val         // step
+    );
+
+    RequiresMethod(      //
+        CursorAdvanceR,  // capability
+        CursorAdvanceR,  // method
+                         //
+        unused,          // ret
+                         //
+        cursor_ptr,      // cursor
+        size_val         // step
     );
 };
 
 #pragma pop_macro("RequiresMethod")
 
-template <typename Cntr>
-concept IsSeqCntrWithLeftReference = IsSeqCntr<Cntr&>;
+template <typename T>
+concept IsSeqCntr =
+    meta::IsNonQualType<T> && IsSeqCntrRef_<T&> && IsSeqCntrRef_<T const&> &&
+    IsSeqCntrRef_<T&&> && IsSeqCntrRef_<T const&&>;
 
-template <typename Cntr>
-concept IsSeqCntrWithRightReference = IsSeqCntr<Cntr&&>;
+template <typename T>
+concept IsSeqCntrInst = IsSeqCntr<meta::RemoveConst<T>>;
 
-template <typename CntrLike>
-concept IsSeqCntrLike =
-    IsSeqCntrWithLeftReference<meta::RemovePointer<CntrLike>> &&
-    IsSeqCntrWithRightReference<meta::RemovePointer<CntrLike>>;
+template <typename T>
+concept IsSeqCntrInstOrRef = IsSeqCntr<meta::RemoveConstReference<T>>;
 
-template <IsSeqCntrWithRightReference Cntr>
-constexpr void CheckCapabilityFlags(Cntr&& cntr);
+template <typename T>
+concept IsSeqCntrRef = meta::IsReferenceType<T> && IsSeqCntrInstOrRef<T>;
+
+template <typename T>
+concept IsSeqCntrPtr =
+    meta::IsPointerType<T> && IsSeqCntrInst<meta::RemovePointer<T>>;
+
+template <typename T>
+concept IsSeqCntrLike = IsSeqCntrInstOrRef<meta::RemovePointer<T>>;
+
+// -----------------------------------------------------------------------------
+
+template <IsSeqCntrInstOrRef CntrInstOrRef>
+constexpr void CheckCapabilityFlags(CntrInstOrRef&& cntr);
 
 template <IsSeqCntr Cntr>
+constexpr meta::TypeWrapper<ElemOf(Cntr)> GetElemType();
+
+template <IsSeqCntr Cntr>
+constexpr meta::TypeWrapper<CursorOf(Cntr)> GetCursorType();
+
+template <IsSeqCntrRef CntrRef>
 constexpr capability::Flag GetStaticEnabledCapabilityFlag(
-    meta::TypeWrapper<Cntr>);
+    meta::TypeWrapper<CntrRef>);
 
-template <IsSeqCntr Cntr>
+template <IsSeqCntrRef CntrRef>
 constexpr capability::Flag GetStaticDisabledCapabilityFlag(
-    meta::TypeWrapper<Cntr>);
+    meta::TypeWrapper<CntrRef>);
 
-template <IsSeqCntrWithRightReference Cntr>
-constexpr capability::Flag GetDynamicEnabledCapabilityFlag(Cntr&& cntr);
+template <IsSeqCntrInstOrRef CntrInstOrRef>
+constexpr capability::Flag GetDynamicEnabledCapabilityFlag(
+    CntrInstOrRef&& cntr);
 
-template <IsSeqCntrWithRightReference Cntr>
-constexpr capability::Flag GetDynamicDisabledCapabilityFlag(Cntr&& cntr);
+template <IsSeqCntrInstOrRef CntrInstOrRef>
+constexpr capability::Flag GetDynamicDisabledCapabilityFlag(
+    CntrInstOrRef&& cntr);
 
-template <IsSeqCntrWithRightReference Cntr>
-constexpr meta::TypeWrapper<Elem(Cntr)> GetElemType(meta::TypeWrapper<Cntr>);
+template <IsSeqCntrInstOrRef CntrInstOrRef>
+constexpr void* GetReferedInstPtr(CntrInstOrRef&& cntr);
 
-template <IsSeqCntrWithRightReference Cntr>
-constexpr meta::TypeWrapper<Cursor(Cntr)> GetCursorType(
-    meta::TypeWrapper<Cntr>);
+template <IsSeqCntrInstOrRef CntrInstOrRef>
+constexpr size_t GetElemCnt(CntrInstOrRef&& cntr);
 
-template <IsSeqCntrWithRightReference Cntr>
-constexpr void* GetReferedInstPtr(Cntr&& cntr);
+template <IsSeqCntrInstOrRef CntrInstOrRef>
+constexpr size_t GetMaxElemCnt(CntrInstOrRef&& cntr);
 
-template <IsSeqCntrWithRightReference Cntr>
-constexpr size_t GetElemCnt(Cntr&& cntr);
+template <IsSeqCntrInstOrRef CntrInstOrRef>
+constexpr decltype(auto) GetLBCursor(CntrInstOrRef&& cntr,
+                                     CursorOf(CntrInstOrRef&&) * dst_cursor);
 
-template <IsSeqCntrWithRightReference Cntr>
-constexpr size_t GetMaxElemCnt(Cntr&& cntr);
+template <IsSeqCntrInstOrRef CntrInstOrRef>
+constexpr decltype(auto) GetRBCursor(CntrInstOrRef&& cntr,
+                                     CursorOf(CntrInstOrRef&&) * dst_cursor);
 
-template <IsSeqCntrWithRightReference Cntr>
-constexpr decltype(auto) GetLBCursor(Cntr&& cntr, Cursor(Cntr&&) * dst_cursor);
-
-template <IsSeqCntrWithRightReference Cntr>
-constexpr decltype(auto) GetRBCursor(Cntr&& cntr, Cursor(Cntr&&) * dst_cursor);
-
-template <IsSeqCntrWithRightReference Cntr>
+template <IsSeqCntrInstOrRef CntrInstOrRef>
 constexpr decltype(auto) PeekL(
-    Cntr&& cntr, Cursor(Cntr&&) * dst_cursor,
-    resolving::Packet<meta::RemoveConst<Elem(Cntr&&)>,
-                      meta::RemoveConst<Elem(Cntr&&)>>* resolving_packet);
+    CntrInstOrRef&& cntr, CursorOf(CntrInstOrRef&&) * dst_cursor,
+    resolving::Packet<ElemOf(CntrInstOrRef&&), ElemOf(CntrInstOrRef&&)>*
+        resolving_packet);
 
-template <IsSeqCntrWithRightReference Cntr>
+template <IsSeqCntrInstOrRef CntrInstOrRef>
 constexpr decltype(auto) PeekR(
-    Cntr&& cntr, Cursor(Cntr&&) * dst_cursor,
-    resolving::Packet<meta::RemoveConst<Elem(Cntr&&)>,
-                      meta::RemoveConst<Elem(Cntr&&)>>* resolving_packet);
+    CntrInstOrRef&& cntr, CursorOf(CntrInstOrRef&&) * dst_cursor,
+    resolving::Packet<ElemOf(CntrInstOrRef&&), ElemOf(CntrInstOrRef&&)>*
+        resolving_packet);
 
-template <IsSeqCntrWithRightReference Cntr>
+template <IsSeqCntrInstOrRef CntrInstOrRef>
 constexpr decltype(auto) Refer(
-    Cntr&& cntr, size_t idx, Cursor(Cntr&&) * dst_cursor,
-    resolving::Packet<meta::RemoveConst<Elem(Cntr&&)>,
-                      meta::RemoveConst<Elem(Cntr&&)>>* resolving_packet);
+    CntrInstOrRef&& cntr, size_t idx, CursorOf(CntrInstOrRef&&) * dst_cursor,
+    resolving::Packet<ElemOf(CntrInstOrRef&&), ElemOf(CntrInstOrRef&&)>*
+        resolving_packet);
 
-template <IsSeqCntrWithRightReference Cntr>
+template <IsSeqCntrInstOrRef CntrInstOrRef>
 constexpr decltype(auto) Derefer(
-    Cntr&& cntr, Cursor(Cntr&&) * pos_cursor,
-    resolving::Packet<meta::RemoveConst<Elem(Cntr&&)>,
-                      meta::RemoveConst<Elem(Cntr&&)>>* resolving_packet);
+    CntrInstOrRef&& cntr, CursorOf(CntrInstOrRef&&) * pos_cursor,
+    resolving::Packet<ElemOf(CntrInstOrRef&&), ElemOf(CntrInstOrRef&&)>*
+        resolving_packet);
 
-template <IsSeqCntrWithRightReference Cntr,
-          seq_endpoint::acceptor::IsAcceptor<Elem(Cntr&&)> Acceptor>
-constexpr decltype(auto) Read(Cntr&& cntr, Cursor(Cntr&&) * pos_cursor,
-                              size_t cnt, Acceptor&& acceptor,
-                              Cursor(Cntr&&) * dst_cursor);
+template <IsSeqCntrInstOrRef CntrInstOrRef,
+          seq_endpoint::acceptor::IsAcceptorInstOrRef<ElemOf(CntrInstOrRef&&)>
+              AcceptorInstOrRef>
+constexpr decltype(auto) Read(CntrInstOrRef&& cntr,
+                              CursorOf(CntrInstOrRef&&) * pos_cursor,
+                              size_t cnt, AcceptorInstOrRef&& acceptor,
+                              CursorOf(CntrInstOrRef&&) * dst_cursor);
 
-template <IsSeqCntrWithRightReference Cntr,
-          seq_endpoint::provider::IsProvider<Elem(Cntr&&)> Provider>
-constexpr decltype(auto) Write(Cntr&& cntr, Cursor(Cntr&&) * pos_cursor,
-                               size_t cnt, Provider&& provider,
-                               Cursor(Cntr&&) * dst_cursor);
+template <IsSeqCntrInstOrRef CntrInstOrRef,
+          seq_endpoint::provider::IsProviderInstOrRef<ElemOf(CntrInstOrRef&&)>
+              ProviderInstOrRef>
+constexpr decltype(auto) Write(CntrInstOrRef&& cntr,
+                               CursorOf(CntrInstOrRef&&) * pos_cursor,
+                               size_t cnt, ProviderInstOrRef&& provider,
+                               CursorOf(CntrInstOrRef&&) * dst_cursor);
 
-template <IsSeqCntrWithRightReference Cntr,
-          seq_endpoint::acceptor::IsAcceptor<Elem(Cntr&&)> Acceptor>
-constexpr decltype(auto) ReadWrite(Cntr&& cntr, Cursor(Cntr&&) * pos_cursor,
+template <IsSeqCntrInstOrRef CntrInstOrRef,
+          seq_endpoint::acceptor::IsAcceptorInstOrRef<ElemOf(CntrInstOrRef&&)>
+              Acceptor>
+constexpr decltype(auto) ReadWrite(CntrInstOrRef&& cntr,
+                                   CursorOf(CntrInstOrRef&&) * pos_cursor,
                                    size_t cnt, Acceptor&& acceptor,
-                                   Cursor(Cntr&&) * dst_cursor);
+                                   CursorOf(CntrInstOrRef&&) * dst_cursor);
 
-template <IsSeqCntrWithRightReference Cntr,
-          seq_endpoint::provider::IsProvider<Elem(Cntr&&)> Provider>
-constexpr decltype(auto) PushL(Cntr&& cntr, size_t cnt, Provider&& provider,
-                               Cursor(Cntr&&) * dst_beg_cursor,
-                               Cursor(Cntr&&) * dst_end_cursor);
+template <IsSeqCntrInstOrRef CntrInstOrRef,
+          seq_endpoint::provider::IsProviderInstOrRef<ElemOf(CntrInstOrRef&&)>
+              ProviderInstOrRef>
+constexpr decltype(auto) PushL(CntrInstOrRef&& cntr, size_t cnt,
+                               ProviderInstOrRef&& provider,
+                               CursorOf(CntrInstOrRef&&) * dst_beg_cursor,
+                               CursorOf(CntrInstOrRef&&) * dst_end_cursor);
 
-template <IsSeqCntrWithRightReference Cntr,
-          seq_endpoint::provider::IsProvider<Elem(Cntr&&)> Provider>
-constexpr decltype(auto) PushR(Cntr&& cntr, size_t cnt, Provider&& provider,
-                               Cursor(Cntr&&) * dst_beg_cursor,
-                               Cursor(Cntr&&) * dst_end_cursor);
+template <IsSeqCntrInstOrRef CntrInstOrRef,
+          seq_endpoint::provider::IsProviderInstOrRef<ElemOf(CntrInstOrRef&&)>
+              ProviderInstOrRef>
+constexpr decltype(auto) PushR(CntrInstOrRef&& cntr, size_t cnt,
+                               ProviderInstOrRef&& provider,
+                               CursorOf(CntrInstOrRef&&) * dst_beg_cursor,
+                               CursorOf(CntrInstOrRef&&) * dst_end_cursor);
 
-template <IsSeqCntrWithRightReference Cntr,
-          seq_endpoint::provider::IsProvider<Elem(Cntr&&)> Provider>
-constexpr decltype(auto) Insert(Cntr&& cntr, Cursor(Cntr&&) * pos_cursor,
-                                size_t cnt, Provider&& provider,
-                                Cursor(Cntr&&) * dst_cursor);
+template <IsSeqCntrInstOrRef CntrInstOrRef,
+          seq_endpoint::provider::IsProviderInstOrRef<ElemOf(CntrInstOrRef&&)>
+              ProviderInstOrRef>
+constexpr decltype(auto) Insert(CntrInstOrRef&& cntr,
+                                CursorOf(CntrInstOrRef&&) * pos_cursor,
+                                size_t cnt, ProviderInstOrRef&& provider,
+                                CursorOf(CntrInstOrRef&&) * dst_cursor);
 
-template <IsSeqCntrWithRightReference Cntr,
-          seq_endpoint::acceptor::IsAcceptor<Elem(Cntr&&)> Acceptor>
-constexpr decltype(auto) PopL(Cntr&& cntr, size_t cnt, Acceptor&& acceptor,
-                              Cursor(Cntr&&) * dst_cursor);
+template <IsSeqCntrInstOrRef CntrInstOrRef,
+          seq_endpoint::acceptor::IsAcceptorInstOrRef<ElemOf(CntrInstOrRef&&)>
+              Acceptor>
+constexpr decltype(auto) PopL(CntrInstOrRef&& cntr, size_t cnt,
+                              Acceptor&& acceptor,
+                              CursorOf(CntrInstOrRef&&) * dst_cursor);
 
-template <IsSeqCntrWithRightReference Cntr,
-          seq_endpoint::acceptor::IsAcceptor<Elem(Cntr&&)> Acceptor>
-constexpr decltype(auto) PopR(Cntr&& cntr, size_t cnt, Acceptor&& acceptor,
-                              Cursor(Cntr&&) * dst_cursor);
+template <IsSeqCntrInstOrRef CntrInstOrRef,
+          seq_endpoint::acceptor::IsAcceptorInstOrRef<ElemOf(CntrInstOrRef&&)>
+              Acceptor>
+constexpr decltype(auto) PopR(CntrInstOrRef&& cntr, size_t cnt,
+                              Acceptor&& acceptor,
+                              CursorOf(CntrInstOrRef&&) * dst_cursor);
 
-template <IsSeqCntrWithRightReference Cntr,
-          seq_endpoint::acceptor::IsAcceptor<Elem(Cntr&&)> Acceptor>
-constexpr decltype(auto) Erase(Cntr&& cntr, Cursor(Cntr&&) * pos_cursor,
+template <IsSeqCntrInstOrRef CntrInstOrRef,
+          seq_endpoint::acceptor::IsAcceptorInstOrRef<ElemOf(CntrInstOrRef&&)>
+              Acceptor>
+constexpr decltype(auto) Erase(CntrInstOrRef&& cntr,
+                               CursorOf(CntrInstOrRef&&) * pos_cursor,
                                size_t cnt, Acceptor&& acceptor);
 
-template <IsSeqCntrWithRightReference Cntr,
-          seq_endpoint::acceptor::IsAcceptor<Elem(Cntr&&)> Acceptor>
-constexpr decltype(auto) EraseAll(Cntr&& cntr, Acceptor&& acceptor);
+template <IsSeqCntrInstOrRef CntrInstOrRef,
+          seq_endpoint::acceptor::IsAcceptorInstOrRef<ElemOf(CntrInstOrRef&&)>
+              AcceptorInstOrRef>
+constexpr decltype(auto) EraseAll(CntrInstOrRef&& cntr,
+                                  AcceptorInstOrRef&& acceptor);
 
-template <IsSeqCntrWithRightReference Cntr>
-constexpr decltype(auto) CopyCursor(Cntr&& cntr, Cursor(Cntr&&) * src_cursor,
-                                    Cursor(Cntr&&) * dst_cursor);
+template <IsSeqCntrInstOrRef CntrInstOrRef>
+constexpr decltype(auto) CopyCursor(CntrInstOrRef&& cntr,
+                                    CursorOf(CntrInstOrRef&&) * src_cursor,
+                                    CursorOf(CntrInstOrRef&&) * dst_cursor);
 
-template <IsSeqCntrWithRightReference Cntr>
-constexpr bool AreEqualCursor(Cntr&& cntr, Cursor(Cntr&&) * cursor_a,
-                              Cursor(Cntr&&) * cursor_b);
+template <IsSeqCntrInstOrRef CntrInstOrRef>
+constexpr bool AreEqualCursor(CntrInstOrRef&& cntr,
+                              CursorOf(CntrInstOrRef&&) * cursor_a,
+                              CursorOf(CntrInstOrRef&&) * cursor_b);
 
-template <IsSeqCntrWithRightReference Cntr>
-constexpr comparison::Ordering CompareCursor(Cntr&& cntr,
-                                             Cursor(Cntr&&) * cursor_a,
-                                             Cursor(Cntr&&) * cursor_b);
+template <IsSeqCntrInstOrRef CntrInstOrRef>
+constexpr comparison::Ordering CompareCursor(
+    CntrInstOrRef&& cntr, CursorOf(CntrInstOrRef&&) * cursor_a,
+    CursorOf(CntrInstOrRef&&) * cursor_b);
 
-template <IsSeqCntrWithRightReference Cntr>
-constexpr size_t GetCursorDist(Cntr&& cntr, Cursor(Cntr&&) * cursor_a,
-                               Cursor(Cntr&&) * cursor_b);
+template <IsSeqCntrInstOrRef CntrInstOrRef>
+constexpr size_t GetCursorDist(CntrInstOrRef&& cntr,
+                               CursorOf(CntrInstOrRef&&) * cursor_a,
+                               CursorOf(CntrInstOrRef&&) * cursor_b);
 
-template <IsSeqCntrWithRightReference Cntr>
-constexpr size_t GetCursorIdx(Cntr&& cntr, Cursor(Cntr&&) * cursor);
+template <IsSeqCntrInstOrRef CntrInstOrRef>
+constexpr size_t GetCursorIdx(CntrInstOrRef&& cntr,
+                              CursorOf(CntrInstOrRef&&) * cursor);
 
-template <IsSeqCntrWithRightReference Cntr>
-constexpr decltype(auto) CursorStepL(Cntr&& cntr, Cursor(Cntr&&) * cursor);
+template <IsSeqCntrInstOrRef CntrInstOrRef>
+constexpr decltype(auto) CursorStepL(CntrInstOrRef&& cntr,
+                                     CursorOf(CntrInstOrRef&&) * cursor);
 
-template <IsSeqCntrWithRightReference Cntr>
-constexpr decltype(auto) CursorStepR(Cntr&& cntr, Cursor(Cntr&&) * cursor);
+template <IsSeqCntrInstOrRef CntrInstOrRef>
+constexpr decltype(auto) CursorStepR(CntrInstOrRef&& cntr,
+                                     CursorOf(CntrInstOrRef&&) * cursor);
 
-template <IsSeqCntrWithRightReference Cntr>
-constexpr decltype(auto) CursorAdvanceL(Cntr&& cntr, Cursor(Cntr&&) * cursor,
+template <IsSeqCntrInstOrRef CntrInstOrRef>
+constexpr decltype(auto) CursorAdvanceL(CntrInstOrRef&& cntr,
+                                        CursorOf(CntrInstOrRef&&) * cursor,
                                         size_t step);
 
-template <IsSeqCntrWithRightReference Cntr>
-constexpr decltype(auto) CursorAdvanceR(Cntr&& cntr, Cursor(Cntr&&) * cursor,
+template <IsSeqCntrInstOrRef CntrInstOrRef>
+constexpr decltype(auto) CursorAdvanceR(CntrInstOrRef&& cntr,
+                                        CursorOf(CntrInstOrRef&&) * cursor,
                                         size_t step);
 
-template <meta::IsObjectType Elem>
+template <meta::IsNonQualObjectType Elem>
 struct VTable {
     unsigned long long custom_tags[4];
 
@@ -745,140 +773,135 @@ struct VTable {
 
     size_t (*get_max_elem_cnt)(void* cntr);
 
-    void (*get_lb_cursor)(void* cntr, seq_cntr::CursorLimit* dst_cursor);
+    void (*get_lb_cursor)(void* cntr, CursorLimit* dst_cursor);
 
     void (*get_rb_cursor)(void* cntr, seq_cntr::CursorLimit* dst_cursor);
 
-    void (*peek_l)(
-        void* cntr, seq_cntr::CursorLimit* dst_cursor,
-        resolving::Packet<meta::RemoveConst<Elem>, meta::RemoveConst<Elem>>*
-            resolving_packet);
+    void (*peek_l)(void* cntr, CursorLimit* dst_cursor,
+                   resolving::Packet<Elem, Elem>* resolving_packet);
 
-    void (*peek_r)(
-        void* cntr, seq_cntr::CursorLimit* dst_cursor,
-        resolving::Packet<meta::RemoveConst<Elem>, meta::RemoveConst<Elem>>*
-            resolving_packet);
+    void (*peek_r)(void* cntr, CursorLimit* dst_cursor,
+                   resolving::Packet<Elem, Elem>* resolving_packet);
 
-    void (*refer)(void* cntr, size_t idx, seq_cntr::CursorLimit* dst_cursor,
-                  resolving::Packet<meta::RemoveConst<Elem>,
-                                    meta::RemoveConst<Elem>>* resolving_packet);
+    void (*refer)(void* cntr, size_t idx, CursorLimit* dst_cursor,
+                  resolving::Packet<Elem, Elem>* resolving_packet);
 
-    void (*derefer)(
-        void* cntr, seq_cntr::CursorLimit* pos_cursor,
-        resolving::Packet<meta::RemoveConst<Elem>, meta::RemoveConst<Elem>>*
-            resolving_packet);
+    void (*derefer)(void* cntr, CursorLimit* pos_cursor,
+                    resolving::Packet<Elem, Elem>* resolving_packet);
 
     struct {
-        void (*basic)(void* cntr, seq_cntr::CursorLimit* pos_cursor, size_t cnt,
+        void (*basic)(void* cntr, CursorLimit* pos_cursor, size_t cnt,
                       seq_endpoint::acceptor::BasicAcceptor acceptor,
-                      seq_cntr::CursorLimit* dst_cursor);
-        void (*poly)(void* cntr, seq_cntr::CursorLimit* pos_cursor, size_t cnt,
+                      CursorLimit* dst_cursor);
+
+        void (*poly)(void* cntr, CursorLimit* pos_cursor, size_t cnt,
                      poly_seq_endpoint::acceptor::Acceptor<Elem> acceptor,
-                     seq_cntr::CursorLimit* dst_cursor);
+                     CursorLimit* dst_cursor);
     } read;
 
     struct {
-        void (*basic)(void* cntr, seq_cntr::CursorLimit* pos_cursor, size_t cnt,
+        void (*basic)(void* cntr, CursorLimit* pos_cursor, size_t cnt,
                       seq_endpoint::provider::BasicProvider provider,
-                      seq_cntr::CursorLimit* dst_cursor);
-        void (*poly)(void* cntr, seq_cntr::CursorLimit* pos_cursor, size_t cnt,
+                      CursorLimit* dst_cursor);
+
+        void (*poly)(void* cntr, CursorLimit* pos_cursor, size_t cnt,
                      poly_seq_endpoint::provider::Provider<Elem> provider,
-                     seq_cntr::CursorLimit* dst_cursor);
+                     CursorLimit* dst_cursor);
     } write;
 
     struct {
-        void (*poly)(void* cntr, seq_cntr::CursorLimit* pos_cursor, size_t cnt,
+        void (*poly)(void* cntr, CursorLimit* pos_cursor, size_t cnt,
                      poly_seq_endpoint::acceptor::Acceptor<Elem> acceptor,
-                     seq_cntr::CursorLimit* dst_cursor);
+                     CursorLimit* dst_cursor);
     } read_write;
 
     struct {
         void (*basic)(void* cntr, size_t cnt,
                       seq_endpoint::provider::BasicProvider provider,
-                      seq_cntr::CursorLimit* dst_beg_cursor,
-                      seq_cntr::CursorLimit* dst_end_cursor);
+                      CursorLimit* dst_beg_cursor, CursorLimit* dst_end_cursor);
+
         void (*poly)(void* cntr, size_t cnt,
                      poly_seq_endpoint::provider::Provider<Elem> provider,
-                     seq_cntr::CursorLimit* dst_beg_cursor,
-                     seq_cntr::CursorLimit* dst_end_cursor);
+                     CursorLimit* dst_beg_cursor, CursorLimit* dst_end_cursor);
     } push_l;
 
     struct {
         void (*basic)(void* cntr, size_t cnt,
                       seq_endpoint::provider::BasicProvider provider,
-                      seq_cntr::CursorLimit* dst_beg_cursor,
-                      seq_cntr::CursorLimit* dst_end_cursor);
+                      CursorLimit* dst_beg_cursor, CursorLimit* dst_end_cursor);
+
         void (*poly)(void* cntr, size_t cnt,
                      poly_seq_endpoint::provider::Provider<Elem> provider,
-                     seq_cntr::CursorLimit* dst_beg_cursor,
-                     seq_cntr::CursorLimit* dst_end_cursor);
+                     CursorLimit* dst_beg_cursor, CursorLimit* dst_end_cursor);
     } push_r;
 
     struct {
-        void (*basic)(void* cntr, seq_cntr::CursorLimit* pos_cursor, size_t cnt,
+        void (*basic)(void* cntr, CursorLimit* pos_cursor, size_t cnt,
                       seq_endpoint::provider::BasicProvider provider,
-                      seq_cntr::CursorLimit* dst_cursor);
-        void (*poly)(void* cntr, seq_cntr::CursorLimit* pos_cursor, size_t cnt,
+                      CursorLimit* dst_cursor);
+
+        void (*poly)(void* cntr, CursorLimit* pos_cursor, size_t cnt,
                      poly_seq_endpoint::provider::Provider<Elem> provider,
-                     seq_cntr::CursorLimit* dst_cursor);
+                     CursorLimit* dst_cursor);
     } insert;
 
     struct {
         void (*basic)(void* cntr, size_t cnt,
                       seq_endpoint::acceptor::BasicAcceptor acceptor,
-                      seq_cntr::CursorLimit* dst_cursor);
+                      CursorLimit* dst_cursor);
+
         void (*poly)(void* cntr, size_t cnt,
                      poly_seq_endpoint::acceptor::Acceptor<Elem> acceptor,
-                     seq_cntr::CursorLimit* dst_cursor);
+                     CursorLimit* dst_cursor);
     } pop_l;
 
     struct {
         void (*basic)(void* cntr, size_t cnt,
                       seq_endpoint::acceptor::BasicAcceptor acceptor,
-                      seq_cntr::CursorLimit* dst_cursor);
+                      CursorLimit* dst_cursor);
+
         void (*poly)(void* cntr, size_t cnt,
                      poly_seq_endpoint::acceptor::Acceptor<Elem> acceptor,
-                     seq_cntr::CursorLimit* dst_cursor);
+                     CursorLimit* dst_cursor);
     } pop_r;
 
     struct {
-        void (*basic)(void* cntr, seq_cntr::CursorLimit* pos_cursor, size_t cnt,
+        void (*basic)(void* cntr, CursorLimit* pos_cursor, size_t cnt,
                       seq_endpoint::acceptor::BasicAcceptor acceptor);
-        void (*poly)(void* cntr, seq_cntr::CursorLimit* pos_cursor, size_t cnt,
+
+        void (*poly)(void* cntr, CursorLimit* pos_cursor, size_t cnt,
                      poly_seq_endpoint::acceptor::Acceptor<Elem> acceptor);
     } erase;
 
     struct {
         void (*basic)(void* cntr,
                       seq_endpoint::acceptor::BasicAcceptor acceptor);
+
         void (*poly)(void* cntr,
                      poly_seq_endpoint::acceptor::Acceptor<Elem> acceptor);
     } erase_all;
 
-    void (*copy_cursor)(void* cntr, seq_cntr::CursorLimit* src_cursor,
-                        seq_cntr::CursorLimit* dst_cursor);
+    void (*copy_cursor)(void* cntr, CursorLimit* src_cursor,
+                        CursorLimit* dst_cursor);
 
-    bool (*are_equal_cursor)(void* cntr, seq_cntr::CursorLimit* cursor_a,
-                             seq_cntr::CursorLimit* cursor_b);
+    bool (*are_equal_cursor)(void* cntr, CursorLimit* cursor_a,
+                             CursorLimit* cursor_b);
 
-    comparison::Ordering (*compare_cursor)(void* cntr,
-                                           seq_cntr::CursorLimit* cursor_a,
-                                           seq_cntr::CursorLimit* cursor_b);
+    comparison::Ordering (*compare_cursor)(void* cntr, CursorLimit* cursor_a,
+                                           CursorLimit* cursor_b);
 
-    size_t (*get_cursor_dist)(void* cntr, seq_cntr::CursorLimit* cursor_a,
-                              seq_cntr::CursorLimit* cursor_b);
+    size_t (*get_cursor_dist)(void* cntr, CursorLimit* cursor_a,
+                              CursorLimit* cursor_b);
 
-    size_t (*get_cursor_idx)(void* cntr, seq_cntr::CursorLimit* cursor);
+    size_t (*get_cursor_idx)(void* cntr, CursorLimit* cursor);
 
-    void (*cursor_step_l)(void* cntr, seq_cntr::CursorLimit* cursor);
+    void (*cursor_step_l)(void* cntr, CursorLimit* cursor);
 
-    void (*cursor_step_r)(void* cntr, seq_cntr::CursorLimit* cursor);
+    void (*cursor_step_r)(void* cntr, CursorLimit* cursor);
 
-    void (*cursor_advance_l)(void* cntr, seq_cntr::CursorLimit* cursor,
-                             size_t step);
+    void (*cursor_advance_l)(void* cntr, CursorLimit* cursor, size_t step);
 
-    void (*cursor_advance_r)(void* cntr, seq_cntr::CursorLimit* cursor,
-                             size_t step);
+    void (*cursor_advance_r)(void* cntr, CursorLimit* cursor, size_t step);
 
     unsigned long long (*custom_methods[4])(void* cntr, unsigned long long arg0,
                                             unsigned long long arg1,
@@ -886,8 +909,8 @@ struct VTable {
                                             unsigned long long arg3);
 };
 
-template <IsSeqCntr Cntr>
-constexpr VTable<Elem(Cntr)> const& GetVTable();
+template <IsSeqCntrRef CntrRef>
+constexpr VTable<ElemOf(CntrRef)> const& GetVTable();
 
 namespace op_check {
 
@@ -920,5 +943,5 @@ constexpr bool CanAdvanceR(size_t idx, size_t step, size_t elem_cnt);
 
 }  // namespace zeta::core::seq_cntr
 
-#pragma pop_macro("Cursor")
-#pragma pop_macro("Elem")
+#pragma pop_macro("CursorOf")
+#pragma pop_macro("ElemOf")

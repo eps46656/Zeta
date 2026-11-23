@@ -1,49 +1,69 @@
 #pragma once
 
-#include <zeta/core/define.hpp>
+#include <zeta/core/meta.hpp>
 
 namespace zeta::core::llist {
 
-template <typename LListNode, typename = void>
-struct NodeTraits;  // IWYU pragma: export
+struct Tag {};
 
-template <typename LListNode>
-constexpr bool IsConstType();
+template <typename Node>
+concept IsNode = requires(Node* n, Tag tag) {
+    requires meta::IsObjectType<Node>;
 
-template <typename LListNode>
-constexpr LListNode* GetL(LListNode* n);
+    requires meta::IsSame<
+        meta::RemoveConstVolatileReference<decltype(Node::IsConst(
+            tag, meta::TypeWrapper<Node>{}))>,
+        bool>;
 
-template <typename LListNode>
-constexpr LListNode* GetR(LListNode* n);
+    requires meta::IsSame<
+        meta::RemoveConstVolatileReference<decltype(n->GetL(tag))>, Node*>;
 
-template <typename LListNode>
-void SetL(LListNode* n, LListNode* m);
+    requires meta::IsSame<
+        meta::RemoveConstVolatileReference<decltype(n->GetR(tag))>, Node*>;
 
-template <typename LListNode>
-void SetR(LListNode* n, LListNode* m);
+    requires meta::Implies(
+        !Node::IsConst(tag, meta::TypeWrapper<Node>{}),
+        requires { n->SetL(tag, n); });
 
-template <typename LListNode>
-void CheckContract();
+    requires meta::Implies(
+        !Node::IsConst(tag, meta::TypeWrapper<Node>{}),
+        requires { n->SetR(tag, n); });
+};
 
-template <typename LListNode>
-size_t Count(LListNode* n);
+template <IsNode Node>
+constexpr bool IsConst();
 
-template <typename LListNode>
-void InsertL(LListNode* n, LListNode* m);
+template <IsNode Node>
+constexpr Node* GetL(Node* n);
 
-template <typename LListNode>
-void InsertR(LListNode* n, LListNode* m);
+template <IsNode Node>
+constexpr Node* GetR(Node* n);
 
-template <typename LListNode>
-void Extract(LListNode* n);
+template <IsNode Node>
+constexpr void SetL(Node* n, Node* m);
 
-template <typename LListNode>
-void InsertSegL(LListNode* n, LListNode* m_beg, LListNode* m_end);
+template <IsNode Node>
+constexpr void SetR(Node* n, Node* m);
 
-template <typename LListNode>
-void InsertSegR(LListNode* n, LListNode* m_beg, LListNode* m_end);
+template <IsNode Node>
+constexpr size_t Count(Node* n);
 
-template <typename LListNode>
-void ExtractSeg(LListNode* n_beg, LListNode* n_end);
+template <IsNode Node>
+constexpr void InsertL(Node* n, Node* m);
+
+template <IsNode Node>
+constexpr void InsertR(Node* n, Node* m);
+
+template <IsNode Node>
+constexpr void Extract(Node* n);
+
+template <IsNode Node>
+constexpr void InsertSegL(Node* n, Node* m_beg, Node* m_end);
+
+template <IsNode Node>
+constexpr void InsertSegR(Node* n, Node* m_beg, Node* m_end);
+
+template <IsNode Node>
+constexpr void ExtractSeg(Node* n_beg, Node* n_end);
 
 }  // namespace zeta::core::llist

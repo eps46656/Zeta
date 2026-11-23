@@ -72,9 +72,11 @@ constexpr bool TestActiveMap_(ActiveMap active_map, BranchNum idx) {
 
 namespace Namespace::detail {
 
-template <seq_endpoint::provider::IsProvider<BranchNum> SrcBranchIdxesProvider>
+template <seq_endpoint::provider::IsProviderInstOrRef<BranchNum>
+              SrcBranchIdxesProviderInstOrRef>
 constexpr BranchNum PullBranchIdx_(
-    SrcBranchIdxesProvider& src_branch_idxes_provider, BranchNum branch_num) {
+    SrcBranchIdxesProviderInstOrRef& src_branch_idxes_provider,
+    BranchNum branch_num) {
     ZETA_Core_DebugUtils_Diag_PromiseAssert(
         !seq_endpoint::provider::IsEnd(src_branch_idxes_provider));
 
@@ -229,8 +231,8 @@ template <typename NavNodeAllocatorConstructArg
 #endif
           >
 constexpr Namespace::Cntr<CntrTplArgList>::Cntr(
-    lifecycle::DirectConstructTag, unsigned level, BranchNum const* branch_nums,
-    size_t elem_cnt, void* root,
+    lifecycle::InternalConstructTag, unsigned level,
+    BranchNum const* branch_nums, size_t elem_cnt, void* root,
     NavNodeAllocatorConstructArg&& nav_node_alctr_construct_arg
 #if DataNodeEn
     ,
@@ -266,7 +268,6 @@ constexpr Namespace::Cntr<CntrTplArgList>::Cntr(
           data_node_alctr_construct_arg) }
 #endif
 {
-    detail::CheckCntr_(*this);
 }
 
 template <CntrTplParamList>
@@ -344,7 +345,7 @@ constexpr Namespace::Cntr<CntrTplArgList>::~Cntr() {
 
 template <CntrTplParamList>
 constexpr void Namespace::Cntr<CntrTplArgList>::Disown(
-    this meta::IsNonConstWithoutReference auto&& self) {
+    this meta::IsNonConstTypeWithoutReference auto&& self) {
     self.level = 0;
 }
 
@@ -376,11 +377,11 @@ constexpr size_t Namespace::Cntr<CntrTplArgList>::GetMaxElemCnt(
 }
 
 template <CntrTplParamList>
-template <seq_endpoint::provider::IsProvider<Namespace::BranchNum>
-              SrcBranchIdxesProvider>
+template <seq_endpoint::provider::IsProviderInstOrRef<Namespace::BranchNum>
+              SrcBranchIdxesProviderInstOrRef>
 constexpr auto Namespace::Cntr<CntrTplArgList>::Access(
     this auto&& self,
-    SrcBranchIdxesProvider&&
+    SrcBranchIdxesProviderInstOrRef&&
         src_branch_idxes_provider  // NOLINT(cppcoreguidelines-missing-std-forward)
     )
     -> meta::ConditionalAddConst<
@@ -437,11 +438,11 @@ constexpr auto Namespace::Cntr<CntrTplArgList>::Access(
 }
 
 template <CntrTplParamList>
-template <seq_endpoint::acceptor::IsAcceptor<Namespace::BranchNum>
-              DstBranchIdxesAcceptor>
+template <seq_endpoint::acceptor::IsAcceptorInstOrRef<Namespace::BranchNum>
+              DstBranchIdxesAcceptorInstOrRef>
 constexpr auto Namespace::Cntr<CntrTplArgList>::FindFirst(
     this auto&& self,
-    DstBranchIdxesAcceptor&&
+    DstBranchIdxesAcceptorInstOrRef&&
         dst_branch_idxes_acceptor  // NOLINT(cppcoreguidelines-missing-std-forward)
     )
     -> meta::ConditionalAddConst<
@@ -467,11 +468,11 @@ constexpr auto Namespace::Cntr<CntrTplArgList>::FindFirst(
 }
 
 template <CntrTplParamList>
-template <seq_endpoint::acceptor::IsAcceptor<Namespace::BranchNum>
-              DstBranchIdxesAcceptor>
+template <seq_endpoint::acceptor::IsAcceptorInstOrRef<Namespace::BranchNum>
+              DstBranchIdxesAcceptorInstOrRef>
 constexpr auto Namespace::Cntr<CntrTplArgList>::FindLast(
     this auto&& self,
-    DstBranchIdxesAcceptor&&
+    DstBranchIdxesAcceptorInstOrRef&&
         dst_branch_idxes_acceptor  // NOLINT(cppcoreguidelines-missing-std-forward)
     )
     -> meta::ConditionalAddConst<
@@ -495,15 +496,15 @@ constexpr auto Namespace::Cntr<CntrTplArgList>::FindLast(
 }
 
 template <CntrTplParamList>
-template <seq_endpoint::provider::IsProvider<Namespace::BranchNum>
-              SrcBranchIdxesProvider,
-          seq_endpoint::acceptor::IsAcceptor<Namespace::BranchNum>
-              DstBranchIdxesAcceptor>
+template <seq_endpoint::provider::IsProviderInstOrRef<Namespace::BranchNum>
+              SrcBranchIdxesProviderInstOrRef,
+          seq_endpoint::acceptor::IsAcceptorInstOrRef<Namespace::BranchNum>
+              DstBranchIdxesAcceptorInstOrRef>
 constexpr auto Namespace::Cntr<CntrTplArgList>::FindPrevIncl(
     this auto&& self,
-    SrcBranchIdxesProvider&&
+    SrcBranchIdxesProviderInstOrRef&&
         src_branch_idxes_provider,  // NOLINT(cppcoreguidelines-missing-std-forward)
-    DstBranchIdxesAcceptor&&
+    DstBranchIdxesAcceptorInstOrRef&&
         dst_branch_idxes_acceptor  // NOLINT(cppcoreguidelines-missing-std-forward)
     )
     -> meta::ConditionalAddConst<
@@ -659,15 +660,15 @@ constexpr auto Namespace::Cntr<CntrTplArgList>::FindPrevIncl(
 }
 
 template <CntrTplParamList>
-template <seq_endpoint::provider::IsProvider<Namespace::BranchNum>
-              SrcBranchIdxesProvider,
-          seq_endpoint::acceptor::IsAcceptor<Namespace::BranchNum>
-              DstBranchIdxesAcceptor>
+template <seq_endpoint::provider::IsProviderInstOrRef<Namespace::BranchNum>
+              SrcBranchIdxesProviderInstOrRef,
+          seq_endpoint::acceptor::IsAcceptorInstOrRef<Namespace::BranchNum>
+              DstBranchIdxesAcceptorInstOrRef>
 constexpr auto Namespace::Cntr<CntrTplArgList>::FindPrevExcl(
     this auto&& self,
-    SrcBranchIdxesProvider&&
+    SrcBranchIdxesProviderInstOrRef&&
         src_branch_idxes_provider,  // NOLINT(cppcoreguidelines-missing-std-forward
-    DstBranchIdxesAcceptor&&
+    DstBranchIdxesAcceptorInstOrRef&&
         dst_branch_idxes_acceptor  // NOLINT(cppcoreguidelines-missing-std-forward
     )
     -> meta::ConditionalAddConst<
@@ -719,15 +720,15 @@ L1:;
 }
 
 template <CntrTplParamList>
-template <seq_endpoint::provider::IsProvider<Namespace::BranchNum>
-              SrcBranchIdxesProvider,
-          seq_endpoint::acceptor::IsAcceptor<Namespace::BranchNum>
-              DstBranchIdxesAcceptor>
+template <seq_endpoint::provider::IsProviderInstOrRef<Namespace::BranchNum>
+              SrcBranchIdxesProviderInstOrRef,
+          seq_endpoint::acceptor::IsAcceptorInstOrRef<Namespace::BranchNum>
+              DstBranchIdxesAcceptorInstOrRef>
 constexpr auto Namespace::Cntr<CntrTplArgList>::FindNextIncl(
     this auto&& self,
-    SrcBranchIdxesProvider&&
+    SrcBranchIdxesProviderInstOrRef&&
         src_branch_idxes_provider,  // NOLINT(cppcoreguidelines-missing-std-forward)
-    DstBranchIdxesAcceptor&&
+    DstBranchIdxesAcceptorInstOrRef&&
         dst_branch_idxes_acceptor  // NOLINT(cppcoreguidelines-missing-std-forward)
     )
     -> meta::ConditionalAddConst<
@@ -869,15 +870,15 @@ constexpr auto Namespace::Cntr<CntrTplArgList>::FindNextIncl(
 }
 
 template <CntrTplParamList>
-template <seq_endpoint::provider::IsProvider<Namespace::BranchNum>
-              SrcBranchIdxesProvider,
-          seq_endpoint::acceptor::IsAcceptor<Namespace::BranchNum>
-              DstBranchIdxesAcceptor>
+template <seq_endpoint::provider::IsProviderInstOrRef<Namespace::BranchNum>
+              SrcBranchIdxesProviderInstOrRef,
+          seq_endpoint::acceptor::IsAcceptorInstOrRef<Namespace::BranchNum>
+              DstBranchIdxesAcceptorInstOrRef>
 constexpr auto Namespace::Cntr<CntrTplArgList>::FindNextExcl(
     this auto&& self,
-    SrcBranchIdxesProvider&&
+    SrcBranchIdxesProviderInstOrRef&&
         src_branch_idxes_provider,  // NOLINT(cppcoreguidelines-missing-std-forward
-    DstBranchIdxesAcceptor&&
+    DstBranchIdxesAcceptorInstOrRef&&
         dst_branch_idxes_acceptor  // NOLINT(cppcoreguidelines-missing-std-forward
     )
     -> meta::ConditionalAddConst<
@@ -932,24 +933,23 @@ L1:;
 }
 
 template <CntrTplParamList>
-template <seq_endpoint::provider::IsProvider<Namespace::BranchNum>
-              SrcBranchIdxesProvider
+template <
+    seq_endpoint::provider::IsProviderInstOrRef<Namespace::BranchNum>
+        SrcBranchIdxesProviderInstOrRef
 #if DataNodeEn
-          ,
-          seq_endpoint::provider::IsProvider<Data> DataProvider
+    ,
+    seq_endpoint::provider::IsProviderInstOrRef<Data> DataProviderInstOrRef
 #endif
-          >
+    >
 constexpr pair::Pair<void*, bool> Namespace::Cntr<CntrTplArgList>::Insert(
-    this meta::IsNonConstWithoutReference auto&& self,
-    SrcBranchIdxesProvider&&
+    this meta::IsNonConstTypeWithoutReference auto&& self,
+    SrcBranchIdxesProviderInstOrRef&&
         src_branch_idxes_provider  // NOLINT(cppcoreguidelines-missing-std-forward)
 #if DataNodeEn
     ,
-    DataProvider&& data_provider
+    DataProviderInstOrRef&& data_provider
 #endif
 ) {
-    ZETA_Core_DebugUtils_Diag_LogCurPos();
-
     detail::CheckCntr_(self);
 
     unsigned level{ self.level };
@@ -963,8 +963,6 @@ constexpr pair::Pair<void*, bool> Namespace::Cntr<CntrTplArgList>::Insert(
 #endif
 
     if (self.root == nullptr) {
-        ZETA_Core_DebugUtils_Diag_LogCurPos();
-
         self.root =
 #if DataNodeEn
             level == 1 ? static_cast<void*>(detail::CreateDataNode_(
@@ -978,17 +976,11 @@ constexpr pair::Pair<void*, bool> Namespace::Cntr<CntrTplArgList>::Insert(
                            meta::TypeWrapper<ActiveMap>{}));
     }
 
-    ZETA_Core_DebugUtils_Diag_LogCurPos();
-
     unsigned level_i{ level - 1 };
     void* node{ self.root };
     bool exist_node{ true };
 
-    ZETA_Core_DebugUtils_Diag_LogCurPos();
-
     for (; 0 < level_i; --level_i) {
-        ZETA_Core_DebugUtils_Diag_LogCurPos();
-
         BranchNum cur_branch_idx{ detail::PullBranchIdx_(
             src_branch_idxes_provider, branch_nums[level_i]) };
 
@@ -1018,8 +1010,6 @@ constexpr pair::Pair<void*, bool> Namespace::Cntr<CntrTplArgList>::Insert(
                              meta::TypeWrapper<ActiveMap>{}))
         };
 
-        ZETA_Core_DebugUtils_Diag_LogCurPos();
-
         static_cast<NavNode<ActiveMap>*>(node)->ptrs[cur_branch_idx] = nxt_node;
 
         node = nxt_node;
@@ -1027,8 +1017,6 @@ constexpr pair::Pair<void*, bool> Namespace::Cntr<CntrTplArgList>::Insert(
 
     BranchNum last_branch_idx{ detail::PullBranchIdx_(src_branch_idxes_provider,
                                                       branch_nums[0]) };
-
-    ZETA_Core_DebugUtils_Diag_LogCurPos();
 
     void* addr{
 #if DataNodeEn
@@ -1050,8 +1038,6 @@ constexpr pair::Pair<void*, bool> Namespace::Cntr<CntrTplArgList>::Insert(
                                                  last_branch_idx) };
 
     if (newly_inserted) {
-        ZETA_Core_DebugUtils_Diag_LogCurPos();
-
         ++self.elem_cnt;
 
         static_cast<
@@ -1086,20 +1072,21 @@ constexpr pair::Pair<void*, bool> Namespace::Cntr<CntrTplArgList>::Insert(
 }
 
 template <CntrTplParamList>
-template <seq_endpoint::provider::IsProvider<Namespace::BranchNum>
-              SrcBranchIdxesProvider
+template <
+    seq_endpoint::provider::IsProviderInstOrRef<Namespace::BranchNum>
+        SrcBranchIdxesProviderInstOrRef
 #if DataNodeEn
-          ,
-          seq_endpoint::acceptor::IsAcceptor<Data> DataAcceptor
+    ,
+    seq_endpoint::acceptor::IsAcceptorInstOrRef<Data> DataAcceptorInstOrRef
 #endif
-          >
+    >
 constexpr bool Namespace::Cntr<CntrTplArgList>::Erase(
-    this meta::IsNonConstWithoutReference auto&& self,
-    SrcBranchIdxesProvider&&
+    this meta::IsNonConstTypeWithoutReference auto&& self,
+    SrcBranchIdxesProviderInstOrRef&&
         src_branch_idxes_provider  // NOLINT(cppcoreguidelines-missing-std-forward)
 #if DataNodeEn
     ,
-    DataAcceptor&& data_acceptor
+    DataAcceptorInstOrRef&& data_acceptor
 #endif
 ) {
     detail::CheckCntr_(self);
@@ -1110,12 +1097,7 @@ constexpr bool Namespace::Cntr<CntrTplArgList>::Erase(
 
     void* node{ self.root };
 
-    ZETA_Core_DebugUtils_Diag_LogCurPos();
-
-    if (node == nullptr) {
-        ZETA_Core_DebugUtils_Diag_LogCurPos();
-        return false;
-    }
+    if (node == nullptr) { return false; }
 
     auto& nav_node_alctr{ meta::GetInstRefFromLike(self.nav_node_alctr_like) };
 
@@ -1128,8 +1110,6 @@ constexpr bool Namespace::Cntr<CntrTplArgList>::Erase(
     size_t branch_idxes[level_max];
 
     for (unsigned level_i{ level - 1 };; --level_i) {
-        ZETA_Core_DebugUtils_Diag_LogVar(level_i);
-
         nodes[level_i] = node;
 
         if (level_i == 0) { break; }
@@ -1175,14 +1155,10 @@ constexpr bool Namespace::Cntr<CntrTplArgList>::Erase(
     --self.elem_cnt;
 
     for (unsigned level_i{ 0 }; level_i < level; ++level_i) {
-        ZETA_Core_DebugUtils_Diag_LogVar(level_i);
-
         node = nodes[level_i];
 
 #if DataNodeEn
         if (level_i == 0) {
-            ZETA_Core_DebugUtils_Diag_LogCurPos();
-
             auto* data_node{ static_cast<DataNode<ActiveMap, Data>*>(node) };
 
             data_node->active_map -= static_cast<ActiveMap>(1)
@@ -1194,23 +1170,16 @@ constexpr bool Namespace::Cntr<CntrTplArgList>::Erase(
         } else
 #endif
         {
-            ZETA_Core_DebugUtils_Diag_LogCurPos();
-
             auto* nav_node{ static_cast<NavNode<ActiveMap>*>(node) };
 
             nav_node->active_map -= static_cast<ActiveMap>(1)
                                     << branch_idxes[level_i];
 
-            if (nav_node->active_map != 0) {
-                ZETA_Core_DebugUtils_Diag_LogCurPos();
-                return true;
-            }
+            if (nav_node->active_map != 0) { return true; }
 
             detail::DestroyNavNode_(nav_node_alctr, nav_node);
         }
     }
-
-    ZETA_Core_DebugUtils_Diag_LogCurPos();
 
     self.root = nullptr;
 
@@ -1219,17 +1188,18 @@ constexpr bool Namespace::Cntr<CntrTplArgList>::Erase(
 
 namespace Namespace::detail {
 
-template <CntrTplParamList
+template <
+    CntrTplParamList
 #if DataNodeEn
-          ,
-          seq_endpoint::acceptor::IsAcceptor<BranchNum> DataAcceptor
+    ,
+    seq_endpoint::acceptor::IsAcceptorInstOrRef<BranchNum> DataAcceptorInstOrRef
 #endif
-          >
+    >
 constexpr void EraseAllRecursive_(Cntr<CntrTplArgList>& self, void* node,
                                   unsigned level_i
 #if DataNodeEn
                                   ,
-                                  DataAcceptor&& data_acceptor
+                                  DataAcceptorInstOrRef&& data_acceptor
 #endif
 ) {
     auto& nav_node_alctr{ meta::GetInstRefFromLike(self.nav_node_alctr_like) };
@@ -1287,13 +1257,14 @@ constexpr void EraseAllRecursive_(Cntr<CntrTplArgList>& self, void* node,
 
 template <CntrTplParamList>
 #if DataNodeEn
-template <seq_endpoint::acceptor::IsAcceptor<Namespace::BranchNum> DataAcceptor>
+template <seq_endpoint::acceptor::IsAcceptorInstOrRef<Namespace::BranchNum>
+              DataAcceptorInstOrRef>
 #endif
 constexpr void Namespace::Cntr<CntrTplArgList>::EraseAll(
-    this meta::IsNonConstWithoutReference auto&& self
+    this meta::IsNonConstTypeWithoutReference auto&& self
 #if DataNodeEn
     ,
-    DataAcceptor&& data_acceptor
+    DataAcceptorInstOrRef&& data_acceptor
 #endif
 ) {
     detail::CheckCntr_(self);

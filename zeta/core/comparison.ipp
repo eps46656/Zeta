@@ -1,6 +1,7 @@
 #pragma once
 
 #include <zeta/core/comparison.hpp>
+#include <zeta/core/debug_utils/diag.ipp>
 #include <zeta/core/define.hpp>
 #include <zeta/core/integral.hpp>
 #include <zeta/core/meta.hpp>
@@ -17,11 +18,20 @@ constexpr auto comparison::DecayOrdering(OpTag, Ordering ordering) {
     }
 }
 
+constexpr auto comparison::RevereOrderingSide(Ordering ordering) {
+    switch (ordering) {
+    case Ordering::Less: return Ordering::Greater;
+    case Ordering::Equal: return Ordering::Equal;
+    case Ordering::Greater: return Ordering::Less;
+    default: ZETA_Core_DebugUtils_Diag_Unreachable();
+    }
+}
+
 template <typename Comparator, comparison::IsOpTag OpTag, typename A,
           typename B>
-constexpr decltype(auto) comparison::Compare(Comparator const& cmptr, OpTag,
-                                             A const& a, B const& b)
-    requires CanCompare<Comparator, A, B>
+constexpr auto comparison::Compare(Comparator const& cmptr, OpTag, A const& a,
+                                   B const& b)
+    requires IsComparator<Comparator, A, B>
 {
     return cmptr.Compare(Tag{}, OpTag{}, a, b);
 }
@@ -79,6 +89,58 @@ constexpr auto comparison::EmptyComparator::Compare(OpTag, A const&, B const&) {
     } else {
         return (meta::GetValueWrapperValue<OpTag> & Bits::equal) != 0;
     }
+}
+
+namespace comparison::detail {
+
+template <typename CompareType, typename A, typename B>
+constexpr VTable BuildVTable_() {
+    VTable vtable;
+
+    vtable.cmptr_type_hash_code = type_identity::type_hash_code<CompareType>;
+
+    vtable.elem_type_hash_code_a = type_identity::type_hash_code<A>;
+    vtable.elem_type_hash_code_b = type_identity::type_hash_code<B>;
+
+#pragma push_macro("F")
+#define F(op_func_name, op_tag_name)                                           \
+    if constexpr (meta::IsSame<decltype((Compare)(OpTags::op_tag_name{}, A{},  \
+                                                  B{})),                       \
+                               void>) {                                        \
+        vtable.op_func_name = nullptr;                                         \
+    } else {                                                                   \
+        vtable.op_func_name = [](void const* cmptr, void const* a,             \
+                                 void const* b) {                              \
+            return (Compare)(*static_cast<CompareType const*>(cmptr),          \
+                             OpTags::op_tag_name{}, *static_cast<A const*>(a), \
+                             *static_cast<B const*>(b));                       \
+        };                                                                     \
+    }                                                                          \
+    static_assert(true)
+
+    F(order, Order);
+    F(equal, Equal);
+    F(not_equal, NotEqual);
+    F(less, Less);
+    F(less_equal, LessEqual);
+    F(greater, Greater);
+    F(greater_equal, GreaterEqual);
+
+#pragma pop_macro("F")
+
+    return vtable;
+}
+
+template <typename CompareType, typename A, typename B>
+inline constexpr VTable vtable_{ (BuildVTable_<CompareType, A, B>)() };
+
+}  // namespace comparison::detail
+
+template <typename Comparator, typename A, typename B>
+constexpr comparison::VTable const& comparison::GetVTable()
+    requires IsComparator<Comparator, A, B>
+{
+    return detail::vtable_<Comparator, A, B>;
 }
 
 template <typename OpTag, typename A, typename B>

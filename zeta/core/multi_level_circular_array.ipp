@@ -3,6 +3,7 @@
 #include <zeta/core/basic_llist_node.ipp>
 #include <zeta/core/comparison_utils.ipp>
 #include <zeta/core/debug_utils/diag.ipp>
+#include <zeta/core/debug_utils/logging.ipp>
 #include <zeta/core/debug_utils/mem_recording.ipp>
 #include <zeta/core/debug_utils/recording_allocator.ipp>
 #include <zeta/core/debug_utils/revision.ipp>
@@ -10,6 +11,7 @@
 #include <zeta/core/lifecycle.hpp>
 #include <zeta/core/lifecycle.ipp>
 #include <zeta/core/llist.ipp>
+#include <zeta/core/mem_ops.ipp>
 #include <zeta/core/multi_level_circular_array.hpp>
 #include <zeta/core/multi_level_ptr_table.ipp>
 #include <zeta/core/resolving.ipp>
@@ -74,11 +76,11 @@ constexpr multi_level_circular_array::DataSeg<Elem,
 
 namespace multi_level_circular_array::detail {
 
-template <meta::IsNonConstObjectType Elem, size_t seg_elem_slot_cnt,
-          allocator::IsAllocator DataSegAllocator>
+template <allocator::IsAllocator DataSegAllocator,
+          meta::IsNonConstObjectType Elem, size_t seg_elem_slot_cnt>
 constexpr DataSeg<Elem, seg_elem_slot_cnt>* CreateDataSeg_(
-    meta::TypeWrapper<DataSeg<Elem, seg_elem_slot_cnt>>,
-    DataSegAllocator& data_seg_alctr) {
+    DataSegAllocator& data_seg_alctr,
+    meta::TypeWrapper<DataSeg<Elem, seg_elem_slot_cnt>>) {
     DataSeg<Elem, seg_elem_slot_cnt>* data_seg{
         new (allocator::SafeAllocate(data_seg_alctr,
                                      alignof(DataSeg<Elem, seg_elem_slot_cnt>),
@@ -89,15 +91,11 @@ constexpr DataSeg<Elem, seg_elem_slot_cnt>* CreateDataSeg_(
     return data_seg;
 }
 
-}  // namespace multi_level_circular_array::detail
-
-namespace multi_level_circular_array::detail {
-
 template <meta::IsNonConstObjectType Elem, size_t seg_elem_slot_cnt,
           allocator::IsAllocator DataSegAllocator>
-constexpr void DestroyDataSeg_(DataSeg<Elem, seg_elem_slot_cnt>* data_seg,
-                               DataSegAllocator& data_seg_alctr) {
-    data_seg->~DataSeg();
+constexpr void DestroyDataSeg_(DataSegAllocator& data_seg_alctr,
+                               DataSeg<Elem, seg_elem_slot_cnt>* data_seg) {
+    lifecycle::InvokeDestructor(*data_seg);
     allocator::Deallocate(data_seg_alctr, data_seg);
 }
 
@@ -227,12 +225,14 @@ template <lifecycle::StorageSemantics cntr_semantics, CntrTplParamList,
 constexpr void Refer_(
     lifecycle::StorageView<cntr_semantics, Cntr<CntrTplArgList>> self_view,
     meta::ValueWrapper<ReferStrategy_, strategy>, size_t idx,
-    Cursor* dst_cursor, resolving::Packet<Elem, Elem>* resolving_packet) {
-    static_assert(strategy == ReferStrategy_::FromL ||
-                  strategy == ReferStrategy_::FromR ||
-                  strategy == ReferStrategy_::AutoWithHint ||
-                  strategy == ReferStrategy_::AutoWithoutHint);
-
+    Cursor* dst_cursor, resolving::Packet<Elem, Elem>* resolving_packet)
+    requires requires {
+        requires(strategy == ReferStrategy_::FromL ||
+                 strategy == ReferStrategy_::FromR ||
+                 strategy == ReferStrategy_::AutoWithHint ||
+                 strategy == ReferStrategy_::AutoWithoutHint);
+    }
+{
     constexpr size_t seg_elem_slot_cnt{ layout_config.seg_elem_slot_cnt };
     constexpr auto branch_nums{ layout_config.branch_nums };
     constexpr auto acc_branch_nums{ layout_config.acc_branch_nums };
@@ -349,8 +349,6 @@ ACCESS_FROM_L:
     if constexpr (strategy == ReferStrategy_::FromL ||
                   strategy == ReferStrategy_::AutoWithHint ||
                   strategy == ReferStrategy_::AutoWithoutHint) {
-        ZETA_Core_DebugUtils_Diag_LogCurPos();
-
         n = head_n;
         for (size_t i{ 0 }; i < dist_from_l; ++i) { n = llist::GetR(n); }
         goto END;
@@ -364,8 +362,6 @@ ACCESS_FROM_R:
     if constexpr (strategy == ReferStrategy_::FromR ||
                   strategy == ReferStrategy_::AutoWithHint ||
                   strategy == ReferStrategy_::AutoWithoutHint) {
-        ZETA_Core_DebugUtils_Diag_LogCurPos();
-
         n = head_n;
         for (size_t i{ 0 }; i < dist_from_r; ++i) { n = llist::GetL(n); }
         goto END;
@@ -378,8 +374,6 @@ ACCESS_FROM_R:
 ACCESS_FROM_CURSOR:
     if constexpr (strategy == ReferStrategy_::AutoWithoutHint ||
                   strategy == ReferStrategy_::AutoWithHint) {
-        ZETA_Core_DebugUtils_Diag_LogCurPos();
-
         n = dst_cursor->n;
 
         if (cursor_seg_idx <= seg_idx) {
@@ -406,7 +400,7 @@ ACCESS_FROM_MLPT:
         multi_level_ptr_table::Cntr<typename decltype(layout_config)::ActiveMap,
                                     decltype(nav_node_alctr)>
             mlpt{
-                lifecycle::DirectConstructTag{},
+                lifecycle::InternalConstructTag{},
                 level,
                 branch_nums.elems,
                 elem_cnt,
@@ -474,10 +468,11 @@ constexpr void DataTransfer_(meta::TypeWrapper<DstStorageView>,
                              meta::ValueWrapper<Direction, direction>,
                              meta::ValueWrapper<size_t, dst_seg_elem_slot_cnt>,
                              meta::ValueWrapper<size_t, src_seg_elem_slot_cnt>,
-                             Cursor& dst_cursor, Cursor& src_cursor,
-                             size_t cnt) {
-    static_assert(direction == Direction::L || direction == Direction::R);
-
+                             Cursor& dst_cursor, Cursor& src_cursor, size_t cnt)
+    requires requires {
+        requires(direction == Direction::L || direction == Direction::R);
+    }
+{
     using DstElem = typename DstStorageView::Obj;
     using SrcElem = typename SrcStorageView::Obj;
 
@@ -584,11 +579,11 @@ template <
     meta::IsAnySame<seq_endpoint::acceptor::Tag, seq_endpoint::provider::Tag>
         EndpointTag,
     lifecycle::IsStorageView StorageView, size_t seg_elem_slot_cnt,
-    typename Endpoint>
+    typename EndpointForm>
 constexpr void EndpointTransfer_(EndpointTag, meta::TypeWrapper<StorageView>,
                                  meta::ValueWrapper<size_t, seg_elem_slot_cnt>,
                                  Cursor& cursor, size_t cnt,
-                                 Endpoint&& endpoint) {
+                                 EndpointForm&& endpoint) {
     using Elem = typename StorageView::Obj;
 
     while (0 < cnt) {
@@ -627,11 +622,11 @@ constexpr void EndpointTransfer_(EndpointTag, meta::TypeWrapper<StorageView>,
 }
 
 template <lifecycle::StorageSemantics cntr_semantics, CntrTplParamList,
-          seq_endpoint::provider::IsProvider<Elem> Provider>
+          seq_endpoint::provider::IsProviderInstOrRef<Elem> ProviderInstOrRef>
 void InsertElems_(
     lifecycle::StorageView<cntr_semantics, Cntr<CntrTplArgList>> self_view,
     unsigned level, void* mlpt_node_or_n, size_t elem_slot_idx, size_t cnt,
-    Node* tail, Provider&& provider) {
+    Node* tail, ProviderInstOrRef&& provider) {
     using ActiveMap = typename decltype(layout_config)::ActiveMap;
     constexpr size_t seg_elem_slot_cnt{ layout_config.seg_elem_slot_cnt };
     constexpr auto branch_nums{ layout_config.branch_nums };
@@ -650,8 +645,6 @@ void InsertElems_(
     auto& data_seg_alctr{ meta::GetInstRefFromLike(self.data_seg_alctr_like) };
 
     if (level == 0) {
-        ZETA_Core_DebugUtils_Diag_LogCurPos();
-
         Node* n{ static_cast<Node*>(mlpt_node_or_n) };
 
         seq_endpoint::provider::Transfer(
@@ -688,22 +681,16 @@ void InsertElems_(
 
         if ((mlpt_node->active_map &
              (static_cast<ActiveMap>(1) << mlpt_slot_idx)) == 0) {
-            ZETA_Core_DebugUtils_Diag_LogCurPos();
-
             if (level == 1) {
-                ZETA_Core_DebugUtils_Diag_LogCurPos();
-
                 DataSeg<Elem, seg_elem_slot_cnt>* data_seg{ (
-                    CreateDataSeg_)(meta::TypeWrapper<
-                                        DataSeg<Elem, seg_elem_slot_cnt>>{},
-                                    data_seg_alctr) };
+                    CreateDataSeg_)(data_seg_alctr,
+                                    meta::TypeWrapper<
+                                        DataSeg<Elem, seg_elem_slot_cnt>>{}) };
 
                 llist::InsertL(tail, &data_seg->n);
 
                 sub_n = &data_seg->n;
             } else {
-                ZETA_Core_DebugUtils_Diag_LogCurPos();
-
                 sub_n = multi_level_ptr_table::detail::CreateNavNode_(
                     nav_node_alctr, branch_num, meta::TypeWrapper<ActiveMap>{});
             }
@@ -727,12 +714,15 @@ void InsertElems_(
 
 template <lifecycle::StorageSemantics cntr_semantics, CntrTplParamList,
           Direction direction,
-          seq_endpoint::provider::IsProvider<Elem> Provider>
+          seq_endpoint::provider::IsProviderInstOrRef<Elem> ProviderInstOrRef>
 constexpr void Push_(
     lifecycle::StorageView<cntr_semantics, Cntr<CntrTplArgList>> self_view,
-    meta::ValueWrapper<Direction, direction>, size_t cnt, Provider&& provider) {
-    static_assert(direction == Direction::L || direction == Direction::R);
-
+    meta::ValueWrapper<Direction, direction>, size_t cnt,
+    ProviderInstOrRef&& provider)
+    requires requires {
+        requires(direction == Direction::L || direction == Direction::R);
+    }
+{
     using ActiveMap = typename decltype(layout_config)::ActiveMap;
     constexpr size_t seg_elem_slot_cnt{ layout_config.seg_elem_slot_cnt };
     constexpr auto branch_nums{ layout_config.branch_nums };
@@ -760,8 +750,6 @@ constexpr void Push_(
         seq_cntr::op_check::CanInsert(0, cnt, elem_cnt, max_elem_cnt));
 
     if (cnt == 0) { return; }
-
-    ZETA_Core_DebugUtils_Diag_LogVar(meta::EnumToUnderlying(direction));
 
     if constexpr (direction == Direction::L) {
         if (elem_cnt == 0) {
@@ -802,11 +790,6 @@ constexpr void Push_(
             rots[level - 1] = 0;
         }
 
-        ZETA_Core_DebugUtils_Diag_LogVar(level);
-        ZETA_Core_DebugUtils_Diag_LogVar(rots[0]);
-        ZETA_Core_DebugUtils_Diag_LogVar(rots[1]);
-        ZETA_Core_DebugUtils_Diag_LogVar(rots[2]);
-
         multi_level_ptr_table::NavNode<ActiveMap>* new_root{
             multi_level_ptr_table::detail::CreateNavNode_(
                 nav_node_alctr, branch_nums[level - 1],
@@ -816,9 +799,6 @@ constexpr void Push_(
         new_root->active_map = 0;
 
         root = new_root;
-
-        ZETA_Core_DebugUtils_Diag_LogVar(level);
-        ZETA_Core_DebugUtils_Diag_LogVar(root);
     } else {
         while (acc_elem_slot_cnts[level] < tree_elem_offset + elem_cnt + cnt) {
             multi_level_ptr_table::NavNode<ActiveMap>* new_root{
@@ -845,17 +825,8 @@ constexpr void Push_(
     }
 
     if constexpr (direction == Direction::L) {
-        ZETA_Core_DebugUtils_Diag_LogVar(elem_cnt);
-        ZETA_Core_DebugUtils_Diag_LogVar(cnt);
-        ZETA_Core_DebugUtils_Diag_LogVar(level);
-        ZETA_Core_DebugUtils_Diag_LogVar(acc_elem_slot_cnts[level]);
-        ZETA_Core_DebugUtils_Diag_LogVar(acc_elem_slot_cnts[level - 1]);
-        ZETA_Core_DebugUtils_Diag_LogVar(tree_elem_offset);
-
         tree_elem_offset =
             acc_elem_slot_cnts[level] - elem_cnt - cnt - tree_elem_offset;
-
-        ZETA_Core_DebugUtils_Diag_LogVar(tree_elem_offset);
 
         (InsertElems_)(
             self_view, level,
@@ -869,12 +840,6 @@ constexpr void Push_(
     } else {
         static_assert(false);
     }
-
-    ZETA_Core_DebugUtils_Diag_LogVar(elem_cnt);
-    ZETA_Core_DebugUtils_Diag_LogVar(cnt);
-    ZETA_Core_DebugUtils_Diag_LogVar(level);
-    ZETA_Core_DebugUtils_Diag_LogVar(acc_elem_slot_cnts[level - 1]);
-    ZETA_Core_DebugUtils_Diag_LogVar(tree_elem_offset);
 
     if constexpr (direction == Direction::L) {
         rots[level - 1] = ({
@@ -904,11 +869,11 @@ constexpr void Push_(
 }
 
 template <lifecycle::StorageSemantics cntr_semantics, CntrTplParamList,
-          seq_endpoint::acceptor::IsAcceptor<Elem> Acceptor>
+          seq_endpoint::acceptor::IsAcceptorInstOrRef<Elem> AcceptorInstOrRef>
 constexpr bool EraseElems_(
     lifecycle::StorageView<cntr_semantics, Cntr<CntrTplArgList>> self_view,
     unsigned level, void* mlpt_node_or_n, size_t elem_slot_idx, size_t cnt,
-    bool l_is_empty, bool r_is_empty, Acceptor&& acceptor) {
+    bool l_is_empty, bool r_is_empty, AcceptorInstOrRef&& acceptor) {
     using ActiveMap = typename decltype(layout_config)::ActiveMap;
     constexpr size_t seg_elem_slot_cnt{ layout_config.seg_elem_slot_cnt };
     constexpr auto branch_nums{ layout_config.branch_nums };
@@ -945,7 +910,7 @@ constexpr bool EraseElems_(
 
         if (is_empty) {
             llist::Extract(&data_seg->n);
-            (DestroyDataSeg_)(data_seg, data_seg_alctr);
+            (DestroyDataSeg_)(data_seg_alctr, data_seg);
         }
 
         return is_empty;
@@ -998,12 +963,15 @@ constexpr bool EraseElems_(
 
 template <lifecycle::StorageSemantics cntr_semantics, CntrTplParamList,
           Direction direction,
-          seq_endpoint::acceptor::IsAcceptor<Elem> Acceptor>
+          seq_endpoint::acceptor::IsAcceptorInstOrRef<Elem> AcceptorInstOrRef>
 constexpr void Pop_(
     lifecycle::StorageView<cntr_semantics, Cntr<CntrTplArgList>> self_view,
-    meta::ValueWrapper<Direction, direction>, size_t cnt, Acceptor&& acceptor) {
-    static_assert(direction == Direction::L || direction == Direction::R);
-
+    meta::ValueWrapper<Direction, direction>, size_t cnt,
+    AcceptorInstOrRef&& acceptor)
+    requires requires {
+        requires direction == Direction::L || direction == Direction::R;
+    }
+{
     using ActiveMap = typename decltype(layout_config)::ActiveMap;
     constexpr auto branch_nums{ layout_config.branch_nums };
     constexpr auto acc_elem_slot_cnts{ layout_config.acc_elem_slot_cnts };
@@ -1026,8 +994,6 @@ constexpr void Pop_(
         seq_cntr::op_check::CanErase(0, cnt, elem_cnt));
 
     if (cnt == 0) { return; }
-
-    ZETA_Core_DebugUtils_Diag_LogVar(meta::EnumToUnderlying(direction));
 
     if constexpr (direction == Direction::L) {
         bool b{ (EraseElems_)(self_view, level, root, tree_elem_offset, cnt,
@@ -1058,6 +1024,9 @@ constexpr void Pop_(
                 static_cast<multi_level_ptr_table::NavNode<ActiveMap>*>(root)
             };
 
+            ZETA_Core_DebugUtils_Diag_LogVar(
+                integral_bit::PopCount(old_root->active_map));
+
             if (2 <= integral_bit::PopCount(old_root->active_map)) { break; }
 
             void* new_root{
@@ -1071,24 +1040,126 @@ constexpr void Pop_(
             root = new_root;
         }
 
-        tree_elem_offset %= acc_elem_slot_cnts[level];
+        bool merge_happened{ false };
 
-        rots[level - 1] = ({
-            size_t k{ rots[level - 1] +
-                      tree_elem_offset / acc_elem_slot_cnts[level - 1] };
-            static_cast<multi_level_ptr_table::BranchNum>(
-                k < branch_nums[level - 1] ? k : k - branch_nums[level - 1]);
-        });
+        while (1 < level) {
+            auto* root_node{
+                static_cast<multi_level_ptr_table::NavNode<ActiveMap>*>(root)
+            };
+
+            if (3 <= integral_bit::PopCount(root_node->active_map)) { break; }
+
+            ZETA_Core_DebugUtils_Logging_ImmLogCurPos();
+
+            ZETA_Core_DebugUtils_Diag_LogVar(level);
+
+            ZETA_Core_DebugUtils_Diag_LogVar(
+                integral_bit::PopCount(root_node->active_map));
+
+            ZETA_Core_DebugUtils_Diag_PromiseAssert(
+                integral_bit::PopCount(root_node->active_map) == 2);
+
+            size_t root_rot{ rots[level - 1] };
+            size_t child_rot{ rots[level - 2] };
+
+            ActiveMap active_map{ root_node->active_map };
+
+            size_t child_idx_l{ integral_bit::CTZ(active_map) };
+            active_map -= static_cast<ActiveMap>(1) << child_idx_l;
+
+            size_t child_idx_r{ integral_bit::CTZ(active_map) };
+
+            if (child_idx_l < root_rot && root_rot <= child_idx_r) {
+                utils::Swap(child_idx_l, child_idx_r);
+            }
+
+            ZETA_Core_DebugUtils_Diag_LogVar(child_idx_l);
+            ZETA_Core_DebugUtils_Diag_LogVar(child_idx_r);
+            ZETA_Core_DebugUtils_Diag_LogVar(root_rot);
+
+            auto* child_l{
+                static_cast<multi_level_ptr_table::NavNode<ActiveMap>*>(
+                    root_node->ptrs[child_idx_l])
+            };
+
+            auto* child_r{
+                static_cast<multi_level_ptr_table::NavNode<ActiveMap>*>(
+                    root_node->ptrs[child_idx_r])
+            };
+
+            ActiveMap active_map_l{ child_l->active_map };
+            ActiveMap active_map_r{ child_r->active_map };
+
+            size_t k_l{ integral_bit::PopCount(active_map_l) };
+            size_t k_r{ integral_bit::PopCount(active_map_r) };
+
+            size_t k{ k_l + k_r };
+
+            size_t child_branch_num{ branch_nums[level - 2] };
+
+            if (child_branch_num - 2 < k) { break; }
+
+            ZETA_Core_DebugUtils_Logging_ImmLogCurPos();
+
+            merge_happened = true;
+
+            ZETA_Core_DebugUtils_Diag_LogVar(k_l);
+            ZETA_Core_DebugUtils_Diag_LogVar(k_r);
+            ZETA_Core_DebugUtils_Diag_LogVar(k);
+            ZETA_Core_DebugUtils_Diag_LogVar(child_branch_num);
+
+            root_node->active_map = (static_cast<ActiveMap>(1) << k) - 1;
+
+            size_t root_ptr_i{ 0 };
+
+            for (size_t child_ptr_l{ child_rot + child_branch_num - k_l };
+                 0 < k_l; --k_l, ++root_ptr_i, ++child_ptr_l) {
+                if (child_branch_num <= child_ptr_l) { child_ptr_l = 0; }
+
+                ZETA_Core_DebugUtils_Diag_ProbeAssert(
+                    (active_map_l &
+                     (static_cast<ActiveMap>(1) << child_ptr_l)) != 0);
+
+                ZETA_Core_DebugUtils_Logging_ImmLogVar(child_ptr_l);
+
+                root_node->ptrs[root_ptr_i] = child_l->ptrs[child_ptr_l];
+            }
+
+            for (size_t child_ptr_r{ child_rot }; 0 < k_r;
+                 --k_r, ++root_ptr_i, ++child_ptr_r) {
+                if (child_branch_num <= child_ptr_r) { child_ptr_r = 0; }
+
+                ZETA_Core_DebugUtils_Diag_ProbeAssert(
+                    (active_map_r &
+                     (static_cast<ActiveMap>(1) << child_ptr_r)) != 0);
+
+                ZETA_Core_DebugUtils_Logging_ImmLogVar(child_ptr_r);
+
+                root_node->ptrs[root_ptr_i] = child_r->ptrs[child_ptr_r];
+            }
+
+            multi_level_ptr_table::detail::DestroyNavNode_(nav_node_alctr,
+                                                           child_l);
+            multi_level_ptr_table::detail::DestroyNavNode_(nav_node_alctr,
+                                                           child_r);
+
+            rots[level - 2] = 0;
+            --level;
+        }
+
+        if (!merge_happened) {
+            tree_elem_offset %= acc_elem_slot_cnts[level];
+
+            rots[level - 1] = ({
+                size_t k{ rots[level - 1] +
+                          tree_elem_offset / acc_elem_slot_cnts[level - 1] };
+                static_cast<multi_level_ptr_table::BranchNum>(
+                    k < branch_nums[level - 1] ? k
+                                               : k - branch_nums[level - 1]);
+            });
+        }
 
         tree_elem_offset %= acc_elem_slot_cnts[level - 1];
-
-        ZETA_Core_DebugUtils_Diag_LogVar(level);
-        ZETA_Core_DebugUtils_Diag_LogVar(rots[level - 1]);
-
-        ZETA_Core_DebugUtils_Diag_LogVar(
-            static_cast<multi_level_ptr_table::NavNode<ActiveMap>*>(root)
-                ->active_map,
-            debug_utils::logging::BinFormatTag{});
     }
 
     self.elem_cnt -= cnt;
@@ -1109,7 +1180,7 @@ constexpr multi_level_circular_array::Cursor::operator seq_cntr::CursorLimit(
     this Cursor const& self) {
     seq_cntr::CursorLimit ret;
 
-    utils::MemCopy(&ret, &self, sizeof(Cursor));
+    mem_ops::MemCopy(&ret, &self, sizeof(Cursor));
 
     return ret;
 }
@@ -1117,7 +1188,7 @@ constexpr multi_level_circular_array::Cursor::operator seq_cntr::CursorLimit(
 constexpr multi_level_circular_array::Cursor&
 multi_level_circular_array::Cursor::operator=(
     seq_cntr::CursorLimit const& src_cursor) {
-    utils::MemCopy(this, &src_cursor, sizeof(Cursor));
+    mem_ops::MemCopy(this, &src_cursor, sizeof(Cursor));
     return *this;
 }
 
@@ -1165,6 +1236,18 @@ constexpr multi_level_circular_array::Cntr<CntrTplArgList>::~Cntr() {
     if (this->level == 0) { return; }
 
     this->EraseAll(seq_cntr::Tag{}, seq_endpoint::acceptor::BasicAcceptor{});
+}
+
+template <CntrTplParamList>
+constexpr meta::TypeWrapper<Elem>
+multi_level_circular_array::Cntr<CntrTplArgList>::GetElemType(seq_cntr::Tag) {
+    return {};
+}
+
+template <CntrTplParamList>
+constexpr meta::TypeWrapper<multi_level_circular_array::Cursor>
+multi_level_circular_array::Cntr<CntrTplArgList>::GetCursorType(seq_cntr::Tag) {
+    return {};
 }
 
 template <CntrTplParamList>
@@ -1268,32 +1351,6 @@ multi_level_circular_array::Cntr<CntrTplArgList>::GetReferedInstPtr(
     detail::CheckCntr_(self);
 
     return const_cast<void*>(static_cast<void const*>(&self));
-}
-
-template <CntrTplParamList>
-template <
-    meta::IsAnySame<multi_level_circular_array::Cntr<CntrTplArgList>&,
-                    multi_level_circular_array::Cntr<CntrTplArgList> const&,
-                    multi_level_circular_array::Cntr<CntrTplArgList>&&,
-                    multi_level_circular_array::Cntr<CntrTplArgList> const&&>
-        TargetCntr>
-constexpr meta::TypeWrapper<Elem>
-multi_level_circular_array::Cntr<CntrTplArgList>::GetElemType(
-    seq_cntr::Tag, meta::TypeWrapper<TargetCntr>) {
-    return {};
-}
-
-template <CntrTplParamList>
-template <
-    meta::IsAnySame<multi_level_circular_array::Cntr<CntrTplArgList>&,
-                    multi_level_circular_array::Cntr<CntrTplArgList> const&,
-                    multi_level_circular_array::Cntr<CntrTplArgList>&&,
-                    multi_level_circular_array::Cntr<CntrTplArgList> const&&>
-        TargetCntr>
-constexpr meta::TypeWrapper<multi_level_circular_array::Cursor>
-multi_level_circular_array::Cntr<CntrTplArgList>::GetCursorType(
-    seq_cntr::Tag, meta::TypeWrapper<TargetCntr>) {
-    return {};
 }
 
 template <CntrTplParamList>
@@ -1443,16 +1500,17 @@ enum struct ReadWriteOpType_ : unsigned char {
 };
 
 template <lifecycle::StorageSemantics cntr_semantics, CntrTplParamList,
-          ReadWriteOpType_ op_type,
-          seq_endpoint::acceptor::IsAcceptor<Elem> Endpoint>
+          ReadWriteOpType_ op_type, typename Endpoint>
 constexpr void ReadWriteOp_(
     lifecycle::StorageView<cntr_semantics, Cntr<CntrTplArgList>> self_view,
     meta::ValueWrapper<ReadWriteOpType_, op_type>, Cursor const* pos_cursor,
-    size_t cnt, Endpoint&& endpoint, Cursor* dst_cursor) {
-    static_assert(op_type == ReadWriteOpType_::Read ||
-                  op_type == ReadWriteOpType_::Write ||
-                  op_type == ReadWriteOpType_::ReadWrite);
-
+    size_t cnt, Endpoint&& endpoint, Cursor* dst_cursor)
+    requires requires {
+        requires(op_type == ReadWriteOpType_::Read ||
+                 op_type == ReadWriteOpType_::Write ||
+                 op_type == ReadWriteOpType_::ReadWrite);
+    }
+{
     constexpr size_t seg_elem_slot_cnt{ layout_config.seg_elem_slot_cnt };
 
     auto& self{ self_view.GetRef() };
@@ -1504,10 +1562,10 @@ constexpr void ReadWriteOp_(
 }  // namespace multi_level_circular_array::detail
 
 template <CntrTplParamList>
-template <seq_endpoint::acceptor::IsAcceptor<Elem> Acceptor>
+template <seq_endpoint::acceptor::IsAcceptorInstOrRef<Elem> AcceptorInstOrRef>
 constexpr void multi_level_circular_array::Cntr<CntrTplArgList>::Read(
     this auto&& self, seq_cntr::Tag, Cursor const* pos_cursor, size_t cnt,
-    Acceptor&& acceptor, Cursor* dst_cursor) {
+    AcceptorInstOrRef&& acceptor, Cursor* dst_cursor) {
     detail::ReadWriteOp_(
         lifecycle::MakeStorageView(meta::Forward<decltype(self)>(self)),
         meta::AutoValueWrapper<detail::ReadWriteOpType_::Read>{}, pos_cursor,
@@ -1515,21 +1573,23 @@ constexpr void multi_level_circular_array::Cntr<CntrTplArgList>::Read(
 }
 
 template <CntrTplParamList>
-template <seq_endpoint::provider::IsProvider<Elem> Provider>
+template <seq_endpoint::provider::IsProviderInstOrRef<Elem> ProviderInstOrRef>
 constexpr void multi_level_circular_array::Cntr<CntrTplArgList>::Write(
-    this meta::IsNonConstWithoutReference auto&& self, seq_cntr::Tag,
-    Cursor* pos_cursor, size_t cnt, Provider&& writer, Cursor* dst_cursor) {
+    this meta::IsNonConstTypeWithoutReference auto&& self, seq_cntr::Tag,
+    Cursor* pos_cursor, size_t cnt, ProviderInstOrRef&& provider,
+    Cursor* dst_cursor) {
     detail::ReadWriteOp_(
         lifecycle::MakeStorageView(meta::Forward<decltype(self)>(self)),
         meta::AutoValueWrapper<detail::ReadWriteOpType_::Write>{}, pos_cursor,
-        cnt, writer, dst_cursor);
+        cnt, provider, dst_cursor);
 }
 
 template <CntrTplParamList>
-template <seq_endpoint::acceptor::IsAcceptor<Elem> Acceptor>
+template <seq_endpoint::acceptor::IsAcceptorInstOrRef<Elem> AcceptorInstOrRef>
 constexpr void multi_level_circular_array::Cntr<CntrTplArgList>::ReadWrite(
-    this meta::IsNonConstWithoutReference auto&& self, seq_cntr::Tag,
-    Cursor* pos_cursor, size_t cnt, Acceptor&& acceptor, Cursor* dst_cursor) {
+    this meta::IsNonConstTypeWithoutReference auto&& self, seq_cntr::Tag,
+    Cursor* pos_cursor, size_t cnt, AcceptorInstOrRef&& acceptor,
+    Cursor* dst_cursor) {
     detail::ReadWriteOp_(
         lifecycle::MakeStorageView(meta::Forward<decltype(self)>(self)),
         meta::AutoValueWrapper<detail::ReadWriteOpType_::ReadWrite>{},
@@ -1537,10 +1597,10 @@ constexpr void multi_level_circular_array::Cntr<CntrTplArgList>::ReadWrite(
 }
 
 template <CntrTplParamList>
-template <seq_endpoint::provider::IsProvider<Elem> Provider>
+template <seq_endpoint::provider::IsProviderInstOrRef<Elem> ProviderInstOrRef>
 constexpr void multi_level_circular_array::Cntr<CntrTplArgList>::PushL(
-    this meta::IsNonConstWithoutReference auto&& self, seq_cntr::Tag,
-    size_t cnt, Provider&& writer, Cursor* dst_beg_cursor,
+    this meta::IsNonConstTypeWithoutReference auto&& self, seq_cntr::Tag,
+    size_t cnt, ProviderInstOrRef&& provider, Cursor* dst_beg_cursor,
     Cursor* dst_end_cursor) {
     constexpr size_t seg_elem_slot_cnt{ layout_config.seg_elem_slot_cnt };
     constexpr size_t max_elem_cnt{ layout_config.max_elem_cnt };
@@ -1575,7 +1635,7 @@ constexpr void multi_level_circular_array::Cntr<CntrTplArgList>::PushL(
 
     detail::Push_(
         lifecycle::MakeStorageView(meta::Forward<decltype(self)>(self)),
-        meta::AutoValueWrapper<detail::Direction::L>{}, cnt, writer);
+        meta::AutoValueWrapper<detail::Direction::L>{}, cnt, provider);
 
     if (dst_beg_cursor != nullptr && dst_beg_cursor != dst_end_cursor) {
         dst_beg_cursor->idx = 0;
@@ -1590,10 +1650,10 @@ constexpr void multi_level_circular_array::Cntr<CntrTplArgList>::PushL(
 }
 
 template <CntrTplParamList>
-template <seq_endpoint::provider::IsProvider<Elem> Provider>
+template <seq_endpoint::provider::IsProviderInstOrRef<Elem> ProviderInstOrRef>
 constexpr void multi_level_circular_array::Cntr<CntrTplArgList>::PushR(
-    this meta::IsNonConstWithoutReference auto&& self, seq_cntr::Tag,
-    size_t cnt, Provider&& writer, Cursor* dst_beg_cursor,
+    this meta::IsNonConstTypeWithoutReference auto&& self, seq_cntr::Tag,
+    size_t cnt, ProviderInstOrRef&& provider, Cursor* dst_beg_cursor,
     Cursor* dst_end_cursor) {
     constexpr size_t seg_elem_slot_cnt{ layout_config.seg_elem_slot_cnt };
     constexpr size_t max_elem_cnt{ layout_config.max_elem_cnt };
@@ -1653,13 +1713,9 @@ constexpr void multi_level_circular_array::Cntr<CntrTplArgList>::PushR(
     cursor.stamp = self.stamp;
 #endif
 
-    ZETA_Core_DebugUtils_Diag_LogVar(tree_elem_offset);
-    ZETA_Core_DebugUtils_Diag_LogVar(elem_cnt);
-    ZETA_Core_DebugUtils_Diag_LogVar(cnt);
-
     detail::Push_(
         lifecycle::MakeStorageView(meta::Forward<decltype(self)>(self)),
-        meta::AutoValueWrapper<detail::Direction::R>{}, cnt, writer);
+        meta::AutoValueWrapper<detail::Direction::R>{}, cnt, provider);
 
     if (cursor.seg_elem_slot_idx == seg_elem_slot_cnt) {
         cursor.n                 = llist::GetR(cursor.n);
@@ -1680,10 +1736,11 @@ constexpr void multi_level_circular_array::Cntr<CntrTplArgList>::PushR(
 }
 
 template <CntrTplParamList>
-template <seq_endpoint::provider::IsProvider<Elem> Provider>
+template <seq_endpoint::provider::IsProviderInstOrRef<Elem> ProviderInstOrRef>
 constexpr void multi_level_circular_array::Cntr<CntrTplArgList>::Insert(
-    this meta::IsNonConstWithoutReference auto&& self, seq_cntr::Tag,
-    Cursor* pos_cursor, size_t cnt, Provider&& provider, Cursor* dst_cursor) {
+    this meta::IsNonConstTypeWithoutReference auto&& self, seq_cntr::Tag,
+    Cursor* pos_cursor, size_t cnt, ProviderInstOrRef&& provider,
+    Cursor* dst_cursor) {
     constexpr size_t seg_elem_slot_cnt{ layout_config.seg_elem_slot_cnt };
     constexpr size_t max_elem_cnt{ layout_config.max_elem_cnt };
 
@@ -1723,15 +1780,12 @@ constexpr void multi_level_circular_array::Cntr<CntrTplArgList>::Insert(
     size_t r_cnt{ elem_cnt - idx };
 
     if (r_cnt == 0) {
-        ZETA_Core_DebugUtils_Diag_LogCurPos();
         self.PushR(seq_cntr::Tag{}, cnt, provider,
                    pos_cursor == dst_cursor ? nullptr : pos_cursor, dst_cursor);
         return;
     }
 
     if (l_cnt == 0) {
-        ZETA_Core_DebugUtils_Diag_LogCurPos();
-
         self.PushL(seq_cntr::Tag{}, cnt, provider,
                    pos_cursor == dst_cursor ? nullptr : pos_cursor, dst_cursor);
         return;
@@ -1751,8 +1805,6 @@ constexpr void multi_level_circular_array::Cntr<CntrTplArgList>::Insert(
 
     switch (utils::Choose2(l_cnt <= r_cnt, r_cnt <= l_cnt, &random_seed)) {
     case utils::Choose2Result::Case0: {
-        ZETA_Core_DebugUtils_Diag_LogCurPos();
-
         src_work_cursor.idx = cnt;
         src_work_cursor.n   = llist::GetR(head_n);
         src_work_cursor.seg_elem_slot_idx =
@@ -1767,8 +1819,6 @@ constexpr void multi_level_circular_array::Cntr<CntrTplArgList>::Insert(
             self.tree_elem_offset % seg_elem_slot_cnt;
 
         if (l_cnt < cnt) {
-            ZETA_Core_DebugUtils_Diag_LogCurPos();
-
             detail::DataTransfer_(
                 meta::TypeWrapper<lifecycle::ConstructingMemToObjView<Elem>>{},
                 meta::TypeWrapper<lifecycle::RightObjView<Elem>>{},
@@ -1794,8 +1844,6 @@ constexpr void multi_level_circular_array::Cntr<CntrTplArgList>::Insert(
 
             if (dst_cursor != nullptr) { *dst_cursor = dst_work_cursor; }
         } else {
-            ZETA_Core_DebugUtils_Diag_LogCurPos();
-
             detail::DataTransfer_(
                 meta::TypeWrapper<lifecycle::ConstructingMemToObjView<Elem>>{},
                 meta::TypeWrapper<lifecycle::RightObjView<Elem>>{},
@@ -1843,8 +1891,6 @@ constexpr void multi_level_circular_array::Cntr<CntrTplArgList>::Insert(
             1;
 
         if (r_cnt < cnt) {
-            ZETA_Core_DebugUtils_Diag_LogCurPos();
-
             detail::DataTransfer_(
                 meta::TypeWrapper<lifecycle::ConstructingMemToObjView<Elem>>{},
                 meta::TypeWrapper<lifecycle::RightObjView<Elem>>{},
@@ -1870,8 +1916,6 @@ constexpr void multi_level_circular_array::Cntr<CntrTplArgList>::Insert(
 
             if (dst_cursor != nullptr) { *dst_cursor = src_work_cursor; }
         } else {
-            ZETA_Core_DebugUtils_Diag_LogCurPos();
-
             detail::DataTransfer_(
                 meta::TypeWrapper<lifecycle::ConstructingMemToObjView<Elem>>{},
                 meta::TypeWrapper<lifecycle::RightObjView<Elem>>{},
@@ -1908,10 +1952,10 @@ constexpr void multi_level_circular_array::Cntr<CntrTplArgList>::Insert(
 }
 
 template <CntrTplParamList>
-template <seq_endpoint::acceptor::IsAcceptor<Elem> Acceptor>
+template <seq_endpoint::acceptor::IsAcceptorInstOrRef<Elem> AcceptorInstOrRef>
 constexpr void multi_level_circular_array::Cntr<CntrTplArgList>::PopL(
-    this meta::IsNonConstWithoutReference auto&& self, seq_cntr::Tag,
-    size_t cnt, Acceptor&& acceptor, Cursor* dst_cursor) {
+    this meta::IsNonConstTypeWithoutReference auto&& self, seq_cntr::Tag,
+    size_t cnt, AcceptorInstOrRef&& acceptor, Cursor* dst_cursor) {
     detail::CheckCntr_(self);
 
     size_t elem_cnt{ self.elem_cnt };
@@ -1940,10 +1984,10 @@ constexpr void multi_level_circular_array::Cntr<CntrTplArgList>::PopL(
 }
 
 template <CntrTplParamList>
-template <seq_endpoint::acceptor::IsAcceptor<Elem> Acceptor>
+template <seq_endpoint::acceptor::IsAcceptorInstOrRef<Elem> AcceptorInstOrRef>
 constexpr void multi_level_circular_array::Cntr<CntrTplArgList>::PopR(
-    this meta::IsNonConstWithoutReference auto&& self, seq_cntr::Tag,
-    size_t cnt, Acceptor&& acceptor, Cursor* dst_cursor) {
+    this meta::IsNonConstTypeWithoutReference auto&& self, seq_cntr::Tag,
+    size_t cnt, AcceptorInstOrRef&& acceptor, Cursor* dst_cursor) {
     detail::CheckCntr_(self);
 
     size_t elem_cnt{ self.elem_cnt };
@@ -1971,10 +2015,10 @@ constexpr void multi_level_circular_array::Cntr<CntrTplArgList>::PopR(
 }
 
 template <CntrTplParamList>
-template <seq_endpoint::acceptor::IsAcceptor<Elem> Acceptor>
+template <seq_endpoint::acceptor::IsAcceptorInstOrRef<Elem> AcceptorInstOrRef>
 constexpr void multi_level_circular_array::Cntr<CntrTplArgList>::Erase(
-    this meta::IsNonConstWithoutReference auto&& self, seq_cntr::Tag,
-    Cursor* pos_cursor, size_t cnt, Acceptor&& acceptor) {
+    this meta::IsNonConstTypeWithoutReference auto&& self, seq_cntr::Tag,
+    Cursor* pos_cursor, size_t cnt, AcceptorInstOrRef&& acceptor) {
     constexpr size_t seg_elem_slot_cnt{ layout_config.seg_elem_slot_cnt };
 
     detail::CheckCursor_(self, pos_cursor);
@@ -2002,13 +2046,11 @@ constexpr void multi_level_circular_array::Cntr<CntrTplArgList>::Erase(
     size_t r_cnt{ elem_cnt - idx - cnt };
 
     if (r_cnt == 0) {
-        ZETA_Core_DebugUtils_Diag_LogCurPos();
         self.PopR(seq_cntr::Tag{}, cnt, acceptor, pos_cursor);
         return;
     }
 
     if (l_cnt == 0) {
-        ZETA_Core_DebugUtils_Diag_LogCurPos();
         self.PopL(seq_cntr::Tag{}, cnt, acceptor, pos_cursor);
         return;
     }
@@ -2029,7 +2071,6 @@ constexpr void multi_level_circular_array::Cntr<CntrTplArgList>::Erase(
     switch (utils::Choose2(l_cnt <= r_cnt, r_cnt <= l_cnt, &random_seed)) {
     case utils::Choose2Result::Case0: {
         if (l_cnt < cnt) {
-            ZETA_Core_DebugUtils_Diag_LogCurPos();
             detail::EndpointTransfer_(
                 seq_endpoint::acceptor::Tag{},
                 meta::TypeWrapper<lifecycle::DestructingObjToMemView<Elem>>{},
@@ -2052,7 +2093,6 @@ constexpr void multi_level_circular_array::Cntr<CntrTplArgList>::Erase(
                 meta::AutoValueWrapper<seg_elem_slot_cnt>{}, dst_work_cursor,
                 src_work_cursor, l_cnt);
         } else {
-            ZETA_Core_DebugUtils_Diag_LogCurPos();
             detail::EndpointTransfer_(
                 seq_endpoint::acceptor::Tag{},
                 meta::TypeWrapper<lifecycle::RightObjView<Elem>>{},
@@ -2090,7 +2130,6 @@ constexpr void multi_level_circular_array::Cntr<CntrTplArgList>::Erase(
 
     case utils::Choose2Result::Case1: {
         if (r_cnt < cnt) {
-            ZETA_Core_DebugUtils_Diag_LogCurPos();
             detail::EndpointTransfer_(
                 seq_endpoint::acceptor::Tag{},
                 meta::TypeWrapper<lifecycle::RightObjView<Elem>>{},
@@ -2111,7 +2150,6 @@ constexpr void multi_level_circular_array::Cntr<CntrTplArgList>::Erase(
                 meta::AutoValueWrapper<seg_elem_slot_cnt>{}, dst_work_cursor,
                 src_work_cursor, r_cnt);
         } else {
-            ZETA_Core_DebugUtils_Diag_LogCurPos();
             detail::EndpointTransfer_(
                 seq_endpoint::acceptor::Tag{},
                 meta::TypeWrapper<lifecycle::RightObjView<Elem>>{},
@@ -2148,10 +2186,10 @@ constexpr void multi_level_circular_array::Cntr<CntrTplArgList>::Erase(
 }
 
 template <CntrTplParamList>
-template <seq_endpoint::acceptor::IsAcceptor<Elem> Acceptor>
+template <seq_endpoint::acceptor::IsAcceptorInstOrRef<Elem> AcceptorInstOrRef>
 constexpr void multi_level_circular_array::Cntr<CntrTplArgList>::EraseAll(
-    this meta::IsNonConstWithoutReference auto&& self, seq_cntr::Tag,
-    Acceptor&& acceptor) {
+    this meta::IsNonConstTypeWithoutReference auto&& self, seq_cntr::Tag,
+    AcceptorInstOrRef&& acceptor) {
     constexpr size_t seg_elem_slot_cnt{ layout_config.seg_elem_slot_cnt };
 
     detail::CheckCntr_(self);
@@ -2308,11 +2346,6 @@ constexpr pair::Pair<Node*, Node*> SanityCheckRecursive_(
     size_t sub_tree_idx_end{ (elem_slot_idx + cnt - 1) /
                              sub_tree_elem_slot_cnt };
 
-    // ZETA_Core_DebugUtils_Diag_LogVar(sub_tree_idx_beg);
-    // ZETA_Core_DebugUtils_Diag_LogVar(sub_tree_idx_end);
-    // ZETA_Core_DebugUtils_Diag_LogVar(elem_slot_idx);
-    // ZETA_Core_DebugUtils_Diag_LogVar(cnt);
-
     for (size_t sub_tree_idx{ 0 }; sub_tree_idx < branch_nums[level - 1];
          ++sub_tree_idx) {
         size_t sub_tree_slot_idx{ self.rots[level - 1] + sub_tree_idx };
@@ -2320,9 +2353,6 @@ constexpr pair::Pair<Node*, Node*> SanityCheckRecursive_(
         if (branch_nums[level - 1] <= sub_tree_slot_idx) {
             sub_tree_slot_idx -= branch_nums[level - 1];
         }
-
-        // ZETA_Core_DebugUtils_Diag_LogVar(mlpt_node);
-        // ZETA_Core_DebugUtils_Diag_LogVar(sub_tree_idx);
 
         if (sub_tree_idx < sub_tree_idx_beg ||
             sub_tree_idx_end < sub_tree_idx) {
@@ -2412,7 +2442,7 @@ constexpr void multi_level_circular_array::Cntr<CntrTplArgList>::SanityCheck(
     multi_level_ptr_table::Cntr<typename decltype(layout_config)::ActiveMap,
                                 decltype(nav_node_alctr)>
         mlpt{
-            lifecycle::DirectConstructTag{},
+            lifecycle::InternalConstructTag{},
             level,
             branch_nums.elems,
             elem_cnt,
@@ -2489,33 +2519,9 @@ constexpr void multi_level_circular_array::Cntr<CntrTplArgList>::SanityCheck(
     mlpt.Disown();
 }
 
-constexpr void F(
-    multi_level_circular_array::Cntr<
-        int, multi_level_circular_array::basic_layout_config,
-        allocator::EmptyAllocator, allocator::EmptyAllocator>& cntr,
-    poly_seq_endpoint::provider::Provider<int>& provider) {
-    cntr.Insert(seq_cntr::Tag{}, nullptr, 0, provider, nullptr);
-
-    cntr.CursorAdvanceL(seq_cntr::Tag{}, nullptr, 0);
-}
-
 static_assert(seq_cntr::IsSeqCntr<multi_level_circular_array::Cntr<
                   int, multi_level_circular_array::basic_layout_config,
-                  allocator::EmptyAllocator, allocator::EmptyAllocator>&>);
-
-static_assert(
-    seq_cntr::IsSeqCntr<multi_level_circular_array::Cntr<
-        int, multi_level_circular_array::basic_layout_config,
-        allocator::EmptyAllocator, allocator::EmptyAllocator> const&>);
-
-static_assert(seq_cntr::IsSeqCntr<multi_level_circular_array::Cntr<
-                  int, multi_level_circular_array::basic_layout_config,
-                  allocator::EmptyAllocator, allocator::EmptyAllocator>&&>);
-
-static_assert(
-    seq_cntr::IsSeqCntr<multi_level_circular_array::Cntr<
-        int, multi_level_circular_array::basic_layout_config,
-        allocator::EmptyAllocator, allocator::EmptyAllocator> const&&>);
+                  allocator::EmptyAllocator, allocator::EmptyAllocator>>);
 
 }  // namespace zeta::core
 

@@ -8,7 +8,7 @@
 
 namespace zeta::core::integral_utils {
 
-template <typename Integral>
+template <integral::IsIntegralType Integral>
 constexpr Integral FromString(char const* str);
 
 namespace detail {
@@ -232,6 +232,8 @@ template <size_t N>
 using SignedFastIntegral =
     meta::GetTypeWrapperType<decltype(detail::SignedFastIntegral_<N>())>;
 
+// -----------------------------------------------------------------------------
+
 template <integral::IsIntegralType DstIntegral,
           integral::IsIntegralType SrcIntegral>
 constexpr DstIntegral LossyDetectingCast(SrcIntegral const& a, bool& no_lossy);
@@ -291,5 +293,14 @@ template <integral::IsIntegralType Integral>
 constexpr LossyDetectingIntegral<Integral> operator/(
     LossyDetectingIntegral<Integral> const& a,
     LossyDetectingIntegral<Integral> const& b);
+
+// -----------------------------------------------------------------------------
+
+template <integral::IsUnsignedIntegralType UnsignedIntegral>
+constexpr UnsignedIntegral SimpleMix(UnsignedIntegral val);
+
+template <integral::IsUnsignedIntegralType UnsignedIntegral>
+constexpr UnsignedIntegral SimpleMix(UnsignedIntegral val,
+                                     UnsignedIntegral salt);
 
 }  // namespace zeta::core::integral_utils

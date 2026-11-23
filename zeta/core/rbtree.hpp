@@ -23,7 +23,7 @@ concept IsNode = requires(Node* n, Tag tag, unsigned color) {
         unsigned>;
 
     requires meta::Implies(
-        !bin_tree::IsConstType<Node>(), requires { n->SetColor(tag, color); });
+        !bin_tree::IsConst<Node>(), requires { n->SetColor(tag, color); });
 };
 
 template <IsNode Node>

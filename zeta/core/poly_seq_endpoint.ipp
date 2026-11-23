@@ -5,9 +5,10 @@
 namespace zeta::core {
 
 template <meta::IsObjectType Elem>
-template <seq_endpoint::acceptor::IsAcceptor<Elem> TargetAcceptor>
+template <
+    seq_endpoint::acceptor::IsAcceptorInstOrRef<Elem> TargetAcceptorInstOrRef>
 constexpr poly_seq_endpoint::acceptor::Acceptor<Elem>::Acceptor(
-    TargetAcceptor&& target_acceptor) {
+    TargetAcceptorInstOrRef&& target_acceptor) {
     this->Set(target_acceptor);
 }
 
@@ -18,16 +19,17 @@ constexpr void poly_seq_endpoint::acceptor::Acceptor<Elem>::Set(
 }
 
 template <meta::IsObjectType Elem>
-template <seq_endpoint::acceptor::IsAcceptor<Elem> TargetAcceptor>
+template <
+    seq_endpoint::acceptor::IsAcceptorInstOrRef<Elem> TargetAcceptorInstOrRef>
 constexpr void poly_seq_endpoint::acceptor::Acceptor<Elem>::Set(
-    this Acceptor& self, TargetAcceptor&& target_acceptor) {
+    this Acceptor& self, TargetAcceptorInstOrRef&& target_acceptor) {
     self.target_acceptor = &target_acceptor;
 
     self.transfer.destructing_obj_to_mem =
         [](void* target_acceptor, lifecycle::DestructingObjToMemView<Elem> src,
            ptrdiff_t src_elem_stride, size_t cnt) -> size_t {
         return seq_endpoint::acceptor::Transfer(
-            *static_cast<meta::RemoveReferenceFromType<TargetAcceptor>*>(
+            *static_cast<meta::RemoveQual<TargetAcceptorInstOrRef>*>(
                 target_acceptor),
             src, src_elem_stride, cnt);
     };
@@ -36,7 +38,7 @@ constexpr void poly_seq_endpoint::acceptor::Acceptor<Elem>::Set(
         [](void* target_acceptor, lifecycle::LeftObjView<Elem> src,
            ptrdiff_t src_elem_stride, size_t cnt) -> size_t {
         return seq_endpoint::acceptor::Transfer(
-            *static_cast<meta::RemoveReferenceFromType<TargetAcceptor>*>(
+            *static_cast<meta::RemoveQual<TargetAcceptorInstOrRef>*>(
                 target_acceptor),
             src, src_elem_stride, cnt);
     };
@@ -45,7 +47,7 @@ constexpr void poly_seq_endpoint::acceptor::Acceptor<Elem>::Set(
         [](void* target_acceptor, lifecycle::ConstLeftObjView<Elem> src,
            ptrdiff_t src_elem_stride, size_t cnt) -> size_t {
         return seq_endpoint::acceptor::Transfer(
-            *static_cast<meta::RemoveReferenceFromType<TargetAcceptor>*>(
+            *static_cast<meta::RemoveQual<TargetAcceptorInstOrRef>*>(
                 target_acceptor),
             src, src_elem_stride, cnt);
     };
@@ -54,7 +56,7 @@ constexpr void poly_seq_endpoint::acceptor::Acceptor<Elem>::Set(
         [](void* target_acceptor, lifecycle::RightObjView<Elem> src,
            ptrdiff_t src_elem_stride, size_t cnt) -> size_t {
         return seq_endpoint::acceptor::Transfer(
-            *static_cast<meta::RemoveReferenceFromType<TargetAcceptor>*>(
+            *static_cast<meta::RemoveQual<TargetAcceptorInstOrRef>*>(
                 target_acceptor),
             src, src_elem_stride, cnt);
     };
@@ -63,7 +65,7 @@ constexpr void poly_seq_endpoint::acceptor::Acceptor<Elem>::Set(
         [](void* target_acceptor, lifecycle::ConstRightObjView<Elem> src,
            ptrdiff_t src_elem_stride, size_t cnt) -> size_t {
         return seq_endpoint::acceptor::Transfer(
-            *static_cast<meta::RemoveReferenceFromType<TargetAcceptor>*>(
+            *static_cast<meta::RemoveQual<TargetAcceptorInstOrRef>*>(
                 target_acceptor),
             src, src_elem_stride, cnt);
     };
@@ -102,9 +104,10 @@ constexpr size_t poly_seq_endpoint::acceptor::Acceptor<Elem>::Transfer(
 // -----------------------------------------------------------------------------
 
 template <meta::IsObjectType Elem>
-template <seq_endpoint::provider::IsProvider<Elem> TargetProvider>
+template <
+    seq_endpoint::provider::IsProviderInstOrRef<Elem> TargetProviderInstOrRef>
 constexpr poly_seq_endpoint::provider::Provider<Elem>::Provider(
-    TargetProvider&& target_provider) {
+    TargetProviderInstOrRef&& target_provider) {
     this->Set(target_provider);
 }
 
@@ -115,16 +118,17 @@ constexpr void poly_seq_endpoint::provider::Provider<Elem>::Set(
 }
 
 template <meta::IsObjectType Elem>
-template <seq_endpoint::provider::IsProvider<Elem> TargetProvider>
+template <
+    seq_endpoint::provider::IsProviderInstOrRef<Elem> TargetProviderInstOrRef>
 constexpr void poly_seq_endpoint::provider::Provider<Elem>::Set(
-    this Provider& self, TargetProvider&& target_provider) {
+    this Provider& self, TargetProviderInstOrRef&& target_provider) {
     self.target_provider = &target_provider;
 
     self.transfer.constructing_mem_to_obj =
         [](void* target_provider, lifecycle::ConstructingMemToObjView<Elem> dst,
            ptrdiff_t dst_elem_stride, size_t cnt) -> size_t {
         return seq_endpoint::provider::Transfer(
-            *static_cast<meta::RemoveReferenceFromType<TargetProvider>*>(
+            *static_cast<meta::RemoveQual<TargetProviderInstOrRef>*>(
                 target_provider),
             dst, dst_elem_stride, cnt);
     };
@@ -133,7 +137,7 @@ constexpr void poly_seq_endpoint::provider::Provider<Elem>::Set(
         [](void* target_provider, lifecycle::LeftObjView<Elem> dst,
            ptrdiff_t dst_elem_stride, size_t cnt) -> size_t {
         return seq_endpoint::provider::Transfer(
-            *static_cast<meta::RemoveReferenceFromType<TargetProvider>*>(
+            *static_cast<meta::RemoveQual<TargetProviderInstOrRef>*>(
                 target_provider),
             dst, dst_elem_stride, cnt);
     };
@@ -142,7 +146,7 @@ constexpr void poly_seq_endpoint::provider::Provider<Elem>::Set(
         [](void* target_provider, lifecycle::RightObjView<Elem> dst,
            ptrdiff_t dst_elem_stride, size_t cnt) -> size_t {
         return seq_endpoint::provider::Transfer(
-            *static_cast<meta::RemoveReferenceFromType<TargetProvider>*>(
+            *static_cast<meta::RemoveQual<TargetProviderInstOrRef>*>(
                 target_provider),
             dst, dst_elem_stride, cnt);
     };

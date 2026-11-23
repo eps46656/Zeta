@@ -2,6 +2,7 @@
 
 #include <zeta/core/integral.hpp>
 #include <zeta/core/meta.hpp>
+#include <zeta/core/type_identity.hpp>
 
 namespace zeta::core::comparison {
 
@@ -53,60 +54,67 @@ enum struct Ordering : unsigned char {
 template <IsOpTag OpTag>
 constexpr auto DecayOrdering(OpTag, Ordering ordering);
 
+constexpr auto RevereOrderingSide(Ordering ordering);
+
 template <typename Comparator, typename A, typename B>
-concept CanCompare_ =
+concept IsComparator =
     requires(Comparator const& cmptr, Tag tag, A const& a, B const& b) {
-        requires meta::IsNonConstObjectType<Comparator>;
+        requires meta::IsNonQualType<Comparator>;
 
-        requires meta::IsNonConstObjectType<A>;
+        requires meta::IsNonConstNonReferenceType<A>;
 
-        requires meta::IsNonConstObjectType<B>;
+        requires meta::IsNonConstNonReferenceType<B>;
 
-        requires meta::IsSame<
+        requires meta::IsAnySame<
             meta::RemoveConstVolatileReference<decltype(cmptr.Compare(
                 tag, OpTags::Order{}, a, b))>,
-            Ordering>;
+            void, Ordering>;
 
-        requires meta::IsSame<
+        requires meta::IsAnySame<
             meta::RemoveConstVolatileReference<decltype(cmptr.Compare(
                 tag, OpTags::Equal{}, a, b))>,
-            bool>;
+            void, bool>;
 
-        requires meta::IsSame<
+        requires meta::IsAnySame<
             meta::RemoveConstVolatileReference<decltype(cmptr.Compare(
                 tag, OpTags::NotEqual{}, a, b))>,
-            bool>;
+            void, bool>;
 
-        requires meta::IsSame<
+        requires meta::IsAnySame<
             meta::RemoveConstVolatileReference<decltype(cmptr.Compare(
                 tag, OpTags::Less{}, a, b))>,
-            bool>;
+            void, bool>;
 
-        requires meta::IsSame<
+        requires meta::IsAnySame<
             meta::RemoveConstVolatileReference<decltype(cmptr.Compare(
                 tag, OpTags::LessEqual{}, a, b))>,
-            bool>;
+            void, bool>;
 
-        requires meta::IsSame<
+        requires meta::IsAnySame<
             meta::RemoveConstVolatileReference<decltype(cmptr.Compare(
                 tag, OpTags::Greater{}, a, b))>,
-            bool>;
+            void, bool>;
 
-        requires meta::IsSame<
+        requires meta::IsAnySame<
             meta::RemoveConstVolatileReference<decltype(cmptr.Compare(
                 tag, OpTags::GreaterEqual{}, a, b))>,
-            bool>;
+            void, bool>;
     };
 
 template <typename Comparator, typename A, typename B>
-concept CanCompare = CanCompare_<meta::RemoveConstVolatileReference<Comparator>,
-                                 meta::RemoveConstVolatileReference<A>,
-                                 meta::RemoveConstVolatileReference<B>>;
+concept IsComparatorForm = IsComparator<meta::RemoveQual<Comparator>, A, B>;
+
+template <typename Comparator, typename A, typename B>
+concept IsComparatorQual =
+    meta::IsQualType<Comparator> && IsComparatorForm<Comparator, A, B>;
+
+template <typename Comparator, typename A, typename B>
+concept IsComparatorLike =
+    IsComparatorForm<meta::RemovePointer<Comparator>, A, B>;
 
 template <typename Comparator, IsOpTag OpTag, typename A, typename B>
-constexpr decltype(auto) Compare(Comparator const& cmptr, OpTag, A const& a,
-                                 B const& b)
-    requires comparison::CanCompare<Comparator, A, B>;
+constexpr auto Compare(Comparator const& cmptr, OpTag, A const& a, B const& b)
+    requires IsComparator<Comparator, A, B>;
 
 template <typename A, typename B>
 struct NativeOperatorComparatorAdapter {
@@ -135,6 +143,25 @@ struct EmptyComparator {
 };
 
 using ArchetypeComparator = EmptyComparator;
+
+struct VTable {
+    type_identity::TypeHashCode cmptr_type_hash_code;
+
+    type_identity::TypeHashCode elem_type_hash_code_a;
+    type_identity::TypeHashCode elem_type_hash_code_b;
+
+    Ordering (*order)(void const* cmptr, void const* a, void const* b);
+    bool (*equal)(void const* cmptr, void const* a, void const* b);
+    bool (*not_equal)(void const* cmptr, void const* a, void const* b);
+    bool (*less)(void const* cmptr, void const* a, void const* b);
+    bool (*less_equal)(void const* cmptr, void const* a, void const* b);
+    bool (*greater)(void const* cmptr, void const* a, void const* b);
+    bool (*greater_equal)(void const* cmptr, void const* a, void const* b);
+};
+
+template <typename Comparator, typename A, typename B>
+constexpr VTable const& GetVTable()
+    requires IsComparator<Comparator, A, B>;
 
 template <typename A, typename B>
 struct BasicComparator;

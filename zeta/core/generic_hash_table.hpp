@@ -3,25 +3,18 @@
 #include <zeta/core/array.hpp>
 #include <zeta/core/array.ipp>
 #include <zeta/core/basic_bin_tree_node.hpp>
+#include <zeta/core/comparison.hpp>
 #include <zeta/core/comparison_utils.ipp>
 #include <zeta/core/debug_utils/lifecycle_sanity.hpp>
 #include <zeta/core/define.hpp>
 #include <zeta/core/fixed_point.hpp>
 #include <zeta/core/fixed_point.ipp>
+#include <zeta/core/hash.hpp>
 #include <zeta/core/integral.hpp>
 #include <zeta/core/multi_level_ptr_table.hpp>
+#include <zeta/core/random.hpp>
 
 ZETA_Core_ClangdPreambleBarrier;
-
-#pragma push_macro("CntrTplParamList")
-#define CntrTplParamList(suffix)                                  \
-    typename HasherLike##suffix, typename ComparatorLike##suffix, \
-        typename SaltRandomEngineLike##suffix,                    \
-        typename TableNodeAllocatorLike##suffix
-
-#pragma push_macro("CntrTplArgList")
-#define CntrTplArgList \
-    HasherLike, ComparatorLike, SaltRandomEngineLike, TableNodeAllocatorLike
 
 namespace zeta::core::generic_hash_table {
 
@@ -31,11 +24,11 @@ constexpr auto max_level{ multi_level_ptr_table::level_max };
 
 constexpr multi_level_ptr_table::BranchNum branch_num{
     comparison_utils::BasicMin(integral::WidthOf<ActiveMap>,
-                               multi_level_ptr_table::max_branch_num)
+                               multi_level_ptr_table::branch_num_max)
 };
 
 constexpr array::Array<multi_level_ptr_table::BranchNum, max_level> branch_nums{
-    [] {
+    []() {
         array::Array<multi_level_ptr_table::BranchNum, max_level> arr;
         for (unsigned i{ 0 }; i < max_level; ++i) { arr[i] = branch_num; }
         return arr;
@@ -62,13 +55,12 @@ constexpr UFP min_drift_ratio{ UFP::FromFraction(150U, 100U) };  // 1.5
 constexpr UFP max_drift_ratio{ UFP::FromIntegral(16U) };         // 16
 
 using TreeNode = basic_bin_tree_node::Node<
-    void*,                          // LinkType
-    meta::AutoValueWrapper<true>,   // PColorTag
-    meta::AutoValueWrapper<false>,  // LColorTag
-    meta::AutoValueWrapper<false>,  // RColorTag
-    meta::AutoValueWrapper<false>,  // AccSizeTag
-    meta::AutoValueWrapper<
-        basic_bin_tree_node::PrimaryColorTagEnum::P>  // PrimaryColorTag
+    void*,                                // Link
+    true,                                 // p_color_en
+    false,                                // l_color_en
+    false,                                // r_color_en
+    false,                                // acc_size_en
+    basic_bin_tree_node::PrimaryColor::P  // primary_color
     >;
 
 }  // namespace zeta::core::generic_hash_table
@@ -119,16 +111,24 @@ struct Node {
 #if ZETA_Core_DebugEnable
     constexpr Node();
 #endif
-
-    constexpr void Init();
 };
 
-template <CntrTplParamList(_)>
+template <
+    hash::IsHasherLike<Node const*> HasherLike_,
+    comparison::IsComparatorLike<Node const*, Node const*> ComparatorLike_,
+    random::IsEngineLike SaltRandomEngineLike_,
+    allocator::IsAllocatorLike TableNodeAllocatorLike_>
 struct Cntr {
     using HasherLike             = HasherLike_;
     using ComparatorLike         = ComparatorLike_;
     using SaltRandomEngineLike   = SaltRandomEngineLike_;
     using TableNodeAllocatorLike = TableNodeAllocatorLike_;
+
+    using Hasher           = meta::GetInstTypeFromLike<HasherLike>;
+    using Comparator       = meta::GetInstTypeFromLike<ComparatorLike>;
+    using SaltRandomEngine = meta::GetInstTypeFromLike<SaltRandomEngineLike>;
+    using TableNodeAllocator =
+        meta::GetInstTypeFromLike<TableNodeAllocatorLike>;
 
     unsigned long long cur_salt;
     unsigned long long nxt_salt;
@@ -169,17 +169,16 @@ struct Cntr {
 
     constexpr bool Contain(this Cntr const& self, Node const* node);
 
-    template <typename Key, hash::CanHash<Key const*> KeyHasher,
-              comparison::CanCompare<Key const*, Node const*> KeyElemComparator>
-    constexpr Node* Find(this Cntr const& self, Key const* key,
-                         KeyHasher const& key_hasher,
-                         KeyElemComparator const& key_elem_cmptr);
+    template <typename Key>
+    constexpr Node* Find(this Cntr const& self, Key const& key)
+        requires requires {
+            requires hash::IsHasherLike<HasherLike, Key>;
+            requires comparison::IsComparatorLike<ComparatorLike, Key,
+                                                  Node const*>;
+        };
 
-    template <typename Key, hash::CanHash<Key const*> KeyHasher,
-              comparison::CanCompare<Key const*, Node const*> KeyElemComparator>
-    constexpr void Insert(this Cntr& self, Key const* key,
-                          KeyHasher const& key_hasher,
-                          KeyElemComparator const& key_elem_cmptr, Node* node);
+    template <typename Key>
+    constexpr void Insert(this Cntr& self, Key const& key, Node* node);
 
     constexpr void Extract(this Cntr& self, Node* node);
 
@@ -193,11 +192,8 @@ struct Cntr {
 
     constexpr void SanityCheck(
         this Cntr const& self,
-        debug_utils::mem_recording::MemRecorder& table_node_recorder,
-        debug_utils::mem_recording::MemRecorder& node_recorder);
+        debug_utils::mem_recording::MemRecorder& table_node_mr,
+        debug_utils::mem_recording::MemRecorder& node_mr);
 };
 
 }  // namespace zeta::core::generic_hash_table
-
-#pragma pop_macro("CntrTplParamList")
-#pragma pop_macro("CntrTplArgList")

@@ -3,15 +3,15 @@
 #include <zeta/core/comparison.ipp>
 #include <zeta/core/debug_utils/diag.ipp>
 #include <zeta/core/function_ref.hpp>
-#include <zeta/core/hash_ref.hpp>
 #include <zeta/core/integral.hpp>
 #include <zeta/core/lin_seq_endpoint.hpp>
-#include <zeta/core/poly_comparison.hpp>
 #include <zeta/core/poly_seq_endpoint.hpp>
-#include <zeta/core/quad_cap_sys.hpp>
+#include <zeta/core/quad_cap_sys.ipp>
+#include <zeta/core/resolving.hpp>
 #include <zeta/core/resolving.ipp>
 #include <zeta/core/seq_endpoint.hpp>
 #include <zeta/core/seq_endpoint.ipp>
+#include <zeta/core/type_identity.hpp>
 #include <zeta/core/utils.hpp>
 
 namespace zeta::core::assoc_cntr {
@@ -24,38 +24,40 @@ namespace capability {
 
 // NOLINTNEXTLINE(cppcoreguidelines-macro-usage)
 #define ZETA_Core_AssocCntr_CapabilityWithoutAlwaysNever_XMacro(func, sep)     \
-    func(GetElemCnt, 4, true) sep                                              \
-    func(GetMaxElemCnt, 5, true) sep                                           \
+    func(GetElemCnt, 2, true) sep                                              \
+    func(GetMaxElemCnt, 3, true) sep                                           \
                                                                                \
-    func(GetLBCursor, 6, true) sep                                             \
-    func(GetRBCursor, 7, true) sep                                             \
+    func(GetLBCursor, 4, true) sep                                             \
+    func(GetRBCursor, 5, true) sep                                             \
                                                                                \
-    func(PeekL, 8, true) sep                                                   \
-    func(PeekR, 9, true) sep                                                   \
+    func(PeekL, 6, true) sep                                                   \
+    func(PeekR, 7, true) sep                                                   \
                                                                                \
-    func(Derefer, 10, true) sep                                                \
+    func(Derefer, 8, true) sep                                                 \
                                                                                \
-    func(Find, 11, true) sep                                                   \
+    func(Find, 9, true) sep                                                    \
                                                                                \
-    func(Insert, 12, false) sep                                                \
+    func(Write, 10, false) sep                                                 \
                                                                                \
-    func(PopL, 13, false) sep                                                  \
-    func(PopR, 14, false) sep                                                  \
-    func(Erase, 15, false) sep                                                 \
-    func(EraseAll, 16, false) sep                                              \
+    func(Insert, 11, false) sep                                                \
                                                                                \
-    func(CopyCursor, 17, true) sep                                             \
+    func(PopL, 12, false) sep                                                  \
+    func(PopR, 13, false) sep                                                  \
+    func(Erase, 14, false) sep                                                 \
+    func(EraseAll, 15, false) sep                                              \
                                                                                \
-    func(AreEqualCursor, 18, true) sep                                         \
-    func(CompareCursor, 19, true) sep                                          \
-    func(GetCursorDist, 20, true) sep                                          \
-    func(GetCursorIdx, 21, true) sep                                           \
+    func(CopyCursor, 16, true) sep                                             \
                                                                                \
-    func(CursorStepL, 22, true) sep                                            \
-    func(CursorStepR, 23, true) sep                                            \
+    func(AreEqualCursor, 17, true) sep                                         \
+    func(CompareCursor, 18, true) sep                                          \
+    func(GetCursorDist, 19, true) sep                                          \
+    func(GetCursorIdx, 20, true) sep                                           \
                                                                                \
-    func(CursorAdvanceL, 24, true) sep                                         \
-    func(CursorAdvanceR, 25, true)
+    func(CursorStepL, 21, true) sep                                            \
+    func(CursorStepR, 22, true) sep                                            \
+                                                                               \
+    func(CursorAdvanceL, 23, true) sep                                         \
+    func(CursorAdvanceR, 24, true)
 
 
 // NOLINTNEXTLINE(cppcoreguidelines-macro-usage)
@@ -163,78 +165,80 @@ struct CursorLimit {
 
 struct Tag {};
 
-#pragma push_macro("Elem")
-// NOLINTNEXTLINE(cppcoreguidelines-macro-usage)
-#define Elem(CntrType)                                                      \
-    zeta::core::meta::GetTypeWrapperType<                                   \
-        decltype(zeta::core::meta::RemoveConstVolatileReference<CntrType>:: \
-                     GetElemType(zeta::core::assoc_cntr::Tag{},             \
-                                 zeta::core::meta::TypeWrapper<CntrType>{}))>
+struct WrappedKey {
+    void const* key;
+    type_identity::TypeHashCode key_type_hash_code;
+};
 
-#pragma push_macro("Cursor")
+#pragma push_macro("ElemOf")
 // NOLINTNEXTLINE(cppcoreguidelines-macro-usage)
-#define Cursor(CntrType)                                                    \
-    zeta::core::meta::GetTypeWrapperType<                                   \
-        decltype(zeta::core::meta::RemoveConstVolatileReference<CntrType>:: \
-                     GetCursorType(                                         \
-                         zeta::core::assoc_cntr::Tag{},                     \
-                         zeta::core::meta::TypeWrapper<CntrType>{}))>
+#define ElemOf(CntrForm)                                              \
+    zeta::core::meta::GetTypeWrapperType<                             \
+        decltype(zeta::core::meta::RemoveQual<CntrForm>::GetElemType( \
+            zeta::core::assoc_cntr::Tag{}))>
+
+#pragma push_macro("CursorOf")
+// NOLINTNEXTLINE(cppcoreguidelines-macro-usage)
+#define CursorOf(CntrForm)                                              \
+    zeta::core::meta::GetTypeWrapperType<                               \
+        decltype(zeta::core::meta::RemoveQual<CntrForm>::GetCursorType( \
+            zeta::core::assoc_cntr::Tag{}))>
 
 #pragma push_macro("RequiresMethod")
 // NOLINTNEXTLINE(cppcoreguidelines-macro-usage)
-#define RequiresMethod(cap, method, ret, ...)                                  \
-    requires {                                                                 \
-        requires(                                                              \
-            (meta::RemoveReferenceFromType<Cntr>::                             \
-                 GetStaticDisabledCapabilityFlag(tag,                          \
-                                                 meta::TypeWrapper<Cntr>{}) &  \
-             (static_cast<capability::Flag>(1)                                 \
-              << meta::EnumToUnderlying(capability::Kind::cap))) != 0 ||       \
-            meta::IsMatched<meta::RemoveReferenceFromType<                     \
-                                decltype(static_cast<meta::Conditional<        \
-                                             meta::IsRightReferenceType<Cntr>, \
-                                             Cntr&&, Cntr&>>(cntr)             \
-                                             .method(tag, __VA_ARGS__))>,      \
-                            decltype(ret)>);                                   \
-    }
+#define RequiresMethod(cap, method, ret, ...)                                \
+    requires meta::Implies(                                                  \
+        (meta::RemoveQual<CntrQual>::GetStaticDisabledCapabilityFlag(        \
+             tag, meta::TypeWrapper<CntrQual>{}) &                           \
+         (static_cast<capability::Flag>(1)                                   \
+          << meta::EnumToUnderlying(capability::Kind::cap))) == 0,           \
+        requires {                                                           \
+            meta::IsMatched<meta::RemoveReferenceFromType<                   \
+                                decltype(static_cast<CntrQual>(cntr).method( \
+                                    tag, __VA_ARGS__))>,                     \
+                            decltype(ret)>;                                  \
+        })
 
-template <typename Cntr>
-concept IsAssocCntr = requires(
-    Cntr& cntr, Tag tag, meta::TypeWrapper<Cntr> cntr_type_wrapper,
-    bool bool_val, size_t size_val, Elem(Cntr) const& elem_const_ref,
-    Cursor(Cntr) * cursor_ptr,
-    resolving::Packet<meta::RemoveConst<Elem(Cntr)>,
-                      meta::RemoveConst<Elem(Cntr)>>* resolving_packet_ptr,
+template <typename CntrQual>
+concept IsAssocCntrQual_ = requires(
+    CntrQual cntr, Tag tag, meta::TypeWrapper<CntrQual> cntr_qual_wrapper,
+    bool bool_val, size_t size_val, WrappedKey wrapped_key,
+    CursorOf(CntrQual) * cursor_ptr,
+    resolving::Packet<ElemOf(CntrQual), ElemOf(CntrQual)>* resolving_packet_ptr,
     hash::ArchetypeHasher key_hasher,
     comparison::ArchetypeComparator key_elem_cmptr,
     seq_endpoint::acceptor::ArchetypeAcceptor acceptor,
     seq_endpoint::provider::ArchetypeProvider provider,
     comparison::Ordering ordering_val, meta::AlwaysMatchedTag unused) {
+    requires meta::IsQualType<CntrQual>;
+
+    requires meta::IsNonQualObjectType<meta::GetTypeWrapperType<
+        decltype(meta::RemoveQual<CntrQual>::GetElemType(Tag{}))>>;
+
+    requires meta::IsNonQualObjectType<meta::GetTypeWrapperType<
+        decltype(meta::RemoveQual<CntrQual>::GetCursorType(tag))>>;
+
+    requires meta::IsSame<
+        meta::RemoveReferenceFromType<
+            decltype(meta::RemoveQual<CntrQual>::GetStaticEnabledCapabilityFlag(
+                tag, cntr_qual_wrapper))>,
+        capability::Flag>;
+
+    requires quad_cap_sys::CheckFlag(
+        capability::config,
+        meta::RemoveQual<CntrQual>::GetStaticEnabledCapabilityFlag(
+            tag, cntr_qual_wrapper));
+
     requires meta::IsSame<meta::RemoveReferenceFromType<
-                              decltype(meta::RemoveReferenceFromType<Cntr>::
-                                           GetStaticEnabledCapabilityFlag(
-                                               tag, cntr_type_wrapper))>,
-                          capability::Flag>;
-
-    requires(meta::RemoveReferenceFromType<
-                 Cntr>::GetStaticEnabledCapabilityFlag(tag, cntr_type_wrapper) &
-             capability::empty_cap_flag) == capability::empty_cap_flag;
-
-    requires(meta::RemoveReferenceFromType<
-                 Cntr>::GetStaticEnabledCapabilityFlag(tag, cntr_type_wrapper) |
-             capability::full_cap_flag) == capability::full_cap_flag;
-
-    requires meta::IsSame<meta::RemoveReferenceFromType<
-                              decltype(meta::RemoveReferenceFromType<Cntr>::
+                              decltype(meta::RemoveReferenceFromType<CntrQual>::
                                            GetStaticDisabledCapabilityFlag(
-                                               tag, cntr_type_wrapper))>,
+                                               tag, cntr_qual_wrapper))>,
                           capability::Flag>;
 
-    requires(Cntr::GetStaticDisabledCapabilityFlag(tag, cntr_type_wrapper) &
-             capability::empty_cap_flag) == capability::empty_cap_flag;
-
-    requires(Cntr::GetStaticDisabledCapabilityFlag(tag, cntr_type_wrapper) |
-             capability::full_cap_flag) == capability::full_cap_flag;
+    requires quad_cap_sys::CheckFlag(
+        capability::config,
+        meta::RemoveQual<CntrQual>::GetStaticDisabledCapabilityFlag(
+            tag, cntr_qual_wrapper));
 
     requires meta::IsSame<
         meta::RemoveReferenceFromType<
@@ -246,68 +250,50 @@ concept IsAssocCntr = requires(
             decltype(cntr.GetDynamicDisabledCapabilityFlag(tag))>,
         capability::Flag>;
 
-    requires(meta::RemoveReferenceFromType<
-                 Cntr>::GetStaticEnabledCapabilityFlag(tag, cntr_type_wrapper) &
-             meta::RemoveReferenceFromType<
-                 Cntr>::GetStaticDisabledCapabilityFlag(tag,
-                                                        cntr_type_wrapper)) ==
-                capability::empty_cap_flag;
-
-    // -------------------------------------------------------------------------
-
-    requires meta::IsObjectType<meta::GetTypeWrapperType<
-        decltype(meta::RemoveReferenceFromType<Cntr>::GetElemType(
-            Tag{}, cntr_type_wrapper))>>;
-
-    requires meta::IsTypeWrapper<
-        decltype(meta::RemoveReferenceFromType<Cntr>::GetCursorType(
-            tag, cntr_type_wrapper))>;
-
-    // -------------------------------------------------------------------------
+    requires quad_cap_sys::CheckFlags(
+        capability::config,
+        meta::RemoveQual<CntrQual>::GetStaticEnabledCapabilityFlag(
+            tag, cntr_qual_wrapper),
+        meta::RemoveQual<CntrQual>::GetStaticDisabledCapabilityFlag(
+            tag, cntr_qual_wrapper));
 
     requires meta::IsSame<
         meta::RemoveReferenceFromType<decltype(cntr.GetReferedInstPtr(tag))>,
         void*>;
 
-    // -------------------------------------------------------------------------
-
-    requires RequiresMethod(  //
-        GetElemCnt,           // capability
-        GetElemCnt,           // method
-                              //
-        size_val              // ret
+    RequiresMethod(  //
+        GetElemCnt,  // capability
+        GetElemCnt,  // method
+                     //
+        size_val     // ret
     );
 
-    requires RequiresMethod(  //
-        GetMaxElemCnt,        // capability
-        GetMaxElemCnt,        // method
-                              //
-        size_val              // ret
+    RequiresMethod(     //
+        GetMaxElemCnt,  // capability
+        GetMaxElemCnt,  // method
+                        //
+        size_val        // ret
     );
 
-    // -------------------------------------------------------------------------
-
-    requires RequiresMethod(  //
-        GetLBCursor,          // capability
-        GetLBCursor,          // method
-                              //
-        unused,               // ret
-                              //
-        cursor_ptr            // cursor
+    RequiresMethod(   //
+        GetLBCursor,  // capability
+        GetLBCursor,  // method
+                      //
+        unused,       // ret
+                      //
+        cursor_ptr    // cursor
     );
 
-    requires RequiresMethod(  //
-        GetRBCursor,          // capability
-        GetRBCursor,          // method
-                              //
-        unused,               // ret
-                              //
-        cursor_ptr            // cursor
+    RequiresMethod(   //
+        GetRBCursor,  // capability
+        GetRBCursor,  // method
+                      //
+        unused,       // ret
+                      //
+        cursor_ptr    // cursor
     );
 
-    // -------------------------------------------------------------------------
-
-    requires RequiresMethod(  //
+    RequiresMethod(           //
         PeekL,                // capability
         PeekL,                // method
                               //
@@ -317,7 +303,7 @@ concept IsAssocCntr = requires(
         resolving_packet_ptr  // dst_resolving_packet, optional
     );
 
-    requires RequiresMethod(  //
+    RequiresMethod(           //
         PeekR,                // capability
         PeekR,                // method
                               //
@@ -327,9 +313,7 @@ concept IsAssocCntr = requires(
         resolving_packet_ptr  // dst_resolving_packet, optional
     );
 
-    // -------------------------------------------------------------------------
-
-    requires RequiresMethod(  //
+    RequiresMethod(           //
         Derefer,              // capability
         Derefer,              // method
                               //
@@ -339,127 +323,120 @@ concept IsAssocCntr = requires(
         resolving_packet_ptr  // dst_resolving_packet, optional
     );
 
-    // -------------------------------------------------------------------------
-
-    requires RequiresMethod(  //
+    RequiresMethod(           //
         Find,                 // capability
         Find,                 // method
                               //
-        unused,               // ret
+        bool_val,             // ret
                               //
-        elem_const_ref,       // elem
+        wrapped_key,          // key
         cursor_ptr,           // dst_cursor
         resolving_packet_ptr  // resolving_packet
     );
 
-    // -------------------------------------------------------------------------
+    RequiresMethod(  //
+        Write,       // capability
+        Write,       // method
+                     //
+        unused,      // ret
+                     //
+        cursor_ptr,  // pos_cursor
+        provider,    // provider
+        cursor_ptr   // dst_cursor
+    );
 
-    requires RequiresMethod(  //
+    RequiresMethod(           //
         Insert,               // capability
         Insert,               // method
                               //
         unused,               // ret
                               //
-        elem_const_ref,       // elem
+        wrapped_key,          // key
         provider,             // provider
-        cursor_ptr            // dst_cursor
+        cursor_ptr,           // dst_cursor
+        resolving_packet_ptr  // resolving_packet
+    );
+
+    RequiresMethod(  //
+        PopL,        // capability
+        PopL,        // method
+                     //
+        unused,      // ret
+                     //
+        size_val,    // cnt
+        acceptor,    // acceptor
+        cursor_ptr   // dst_cursor, optional
+    );
+
+    RequiresMethod(  //
+        PopR,        // capability
+        PopR,        // method
+                     //
+        unused,      // ret
+                     //
+        size_val,    // cnt
+        acceptor,    // acceptor
+        cursor_ptr   // dst_cursor, optional
+    );
+
+    RequiresMethod(  //
+        Erase,       // capability
+        Erase,       // method
+                     //
+        unused,      // ret
+                     //
+        cursor_ptr,  // pos_cursor
+        size_val,    // cnt
+        acceptor     // acceptor
+    );
+
+    RequiresMethod(  //
+        EraseAll,    // capability
+        EraseAll,    // method
+                     //
+        unused,      // ret
+                     //
+        acceptor     // acceptor
+    );
+
+    RequiresMethod(  //
+        CopyCursor,  // capability
+        CopyCursor,  // method
+                     //
+        unused,      // ret
+                     //
+        cursor_ptr,  // src_cursor
+        cursor_ptr   // dst_cursor
     );
 
     RequiresMethod(      //
-        Insert,          // capability
-        Insert,          // method
+        AreEqualCursor,  // capability
+        AreEqualCursor,  // method
                          //
-        unused,          // ret
+        bool_val,        // ret
                          //
-        const_void_ptr,  // key
-        key_hasher,      // key_hasher
-        key_elem_cmptr,  // key_elem_cmptr
-        writer,          // writer
-        void_ptr         // dst_cursor
+        cursor_ptr,      // cursor_a
+        cursor_ptr       // cursor_b
     );
 
-    // -------------------------------------------------------------------------
-
-    requires RequiresMethod(  //
-        PopL,                 // capability
-        PopL,                 // method
-                              //
-        unused,               // ret
-                              //
-        size_val,             // cnt
-        acceptor              // acceptor
+    RequiresMethod(     //
+        CompareCursor,  // capability
+        CompareCursor,  // method
+                        //
+        ordering_val,   // ret
+                        //
+        cursor_ptr,     // cursor_a
+        cursor_ptr      // cursor_b
     );
 
-    requires RequiresMethod(  //
-        PopR,                 // capability
-        PopR,                 // method
-                              //
-        unused,               // ret
-                              //
-        size_val,             // cnt
-        acceptor              // acceptor
-    );
-
-    requires RequiresMethod(  //
-        Erase,                // capability
-        Erase,                // method
-                              //
-        unused,               // ret
-                              //
-        cursor_ptr,           // pos_cursor
-        size_val,             // cnt
-        acceptor              // acceptor
-    );
-
-    requires RequiresMethod(  //
-        EraseAll,             // capability
-        EraseAll,             // method
-                              //
-        unused,               // ret
-                              //
-        acceptor              // acceptor
-    );
-
-    // -------------------------------------------------------------------------
-
-    requires RequiresMethod(  //
-        CopyCursor,           // capability
-        CopyCursor,           // method
-                              //
-        unused,               // ret
-                              //
-        cursor_ptr,           // src_cursor
-        cursor_ptr            // dst_cursor
-    );
-
-    requires RequiresMethod(  //
-        AreEqualCursor,       // capability
-        AreEqualCursor,       // method
-                              //
-        bool_val,             // ret
-                              //
-        cursor_ptr,           // cursor_a
-        cursor_ptr            // cursor_b
-    );
-
-    requires RequiresMethod(  //
-        CompareCursor,        // capability
-        CompareCursor,        // method
-                              //
-        ordering_val,         // ret
-                              //
-        cursor_ptr,           // cursor_a
-        cursor_ptr            // cursor_b
-    );
-
-    requires RequiresMethod(  //
-        GetCursorDist,        // capability
-        GetCursorDist,        // method
-                              //
-        size_val,             // ret
-                              //
-        cursor_ptr,           // cursor_a
-        cursor_ptr            // cursor_b
+    RequiresMethod(     //
+        GetCursorDist,  // capability
+        GetCursorDist,  // method
+                        //
+        size_val,       // ret
+                        //
+        cursor_ptr,     // cursor_a
+        cursor_ptr      // cursor_b
     );
 
     RequiresMethod(    //
@@ -486,7 +463,7 @@ concept IsAssocCntr = requires(
                       //
         unused,       // ret
                       //
-        void_ptr      // cursor
+        cursor_ptr    // cursor
     );
 
     RequiresMethod(      //
@@ -513,242 +490,266 @@ concept IsAssocCntr = requires(
 #pragma pop_macro("RequiresMethod")
 
 template <typename Cntr>
-constexpr decltype(auto) GetReferedInstPtr(Cntr& cntr);
+concept IsAssocCntr =
+    meta::IsNonQualType<Cntr> && IsAssocCntrQual_<Cntr&> &&
+    IsAssocCntrQual_<Cntr const&> && IsAssocCntrQual_<Cntr&&> &&
+    IsAssocCntrQual_<Cntr const&&>;
 
 template <typename Cntr>
-constexpr decltype(auto) GetStaticEnabledCapabilityFlag();
+concept IsAssocCntrForm = IsAssocCntr<meta::RemoveQual<Cntr>>;
 
-template <typename Cntr>
-constexpr decltype(auto) GetStaticDisabledCapabilityFlag();
+template <typename CntrQual>
+concept IsAssocCntrQual =
+    meta::IsQualType<CntrQual> && IsAssocCntrForm<CntrQual>;
 
-template <typename Cntr>
-constexpr decltype(auto) GetDynamicEnabledCapabilityFlag(Cntr& cntr);
+template <typename CntrLike>
+concept IsAssocCntrLike = IsAssocCntrForm<meta::RemovePointer<CntrLike>>;
 
-template <typename Cntr>
-constexpr decltype(auto) GetDynamicDisabledCapabilityFlag(Cntr& cntr);
+template <IsAssocCntrForm CntrForm>
+constexpr void CheckCapabilityFlags(CntrForm&& cntr);
 
-template <typename Cntr>
-constexpr decltype(auto) GetCursorSize(Cntr& cntr);
+template <IsAssocCntr Cntr>
+constexpr meta::TypeWrapper<ElemOf(Cntr)> GetElemType();
 
-template <typename Cntr>
-constexpr decltype(auto) GetElemSize(Cntr& cntr);
+template <IsAssocCntr Cntr>
+constexpr meta::TypeWrapper<CursorOf(Cntr)> GetCursorType();
 
-template <typename Cntr>
-constexpr decltype(auto) GetElemCnt(Cntr& cntr);
+template <IsAssocCntrQual CntrQual>
+constexpr capability::Flag GetStaticEnabledCapabilityFlag(
+    meta::TypeWrapper<CntrQual>);
 
-template <typename Cntr>
-constexpr decltype(auto) GetMaxElemCnt(Cntr& cntr);
+template <IsAssocCntrQual CntrQual>
+constexpr capability::Flag GetStaticDisabledCapabilityFlag(
+    meta::TypeWrapper<CntrQual>);
 
-template <typename Cntr>
-constexpr decltype(auto) GetLBCursor(Cntr& cntr, void* dst_cursor);
+template <IsAssocCntrForm CntrForm>
+constexpr capability::Flag GetDynamicEnabledCapabilityFlag(CntrForm&& cntr);
 
-template <typename Cntr>
-constexpr decltype(auto) GetRBCursor(Cntr& cntr, void* dst_cursor);
+template <IsAssocCntrForm CntrForm>
+constexpr capability::Flag GetDynamicDisabledCapabilityFlag(CntrForm&& cntr);
 
-template <typename Cntr>
-constexpr decltype(auto) PeekL(Cntr& cntr, bool lazy_copy_elem,
-                               assoc_cntr::ElemPtrView* dst_elem_ptr_view,
-                               void* dst_cursor, void* dst_elem);
+template <IsAssocCntrForm CntrForm>
+constexpr void* GetReferedInstPtr(CntrForm&& cntr);
 
-template <typename Cntr>
-constexpr decltype(auto) PeekR(Cntr& cntr, bool lazy_copy_elem,
-                               assoc_cntr::ElemPtrView* dst_elem_ptr_view,
-                               void* dst_cursor, void* dst_elem);
+template <IsAssocCntrForm CntrForm>
+constexpr size_t GetElemCnt(CntrForm&& cntr);
 
-template <typename Cntr>
-constexpr decltype(auto) Derefer(Cntr& cntr, void* pos_cursor,
-                                 bool lazy_copy_elem,
-                                 ElemPtrView* dst_elem_ptr_view,
-                                 void* dst_elem);
+template <IsAssocCntrForm CntrForm>
+constexpr size_t GetMaxElemCnt(CntrForm&& cntr);
 
-template <typename Cntr>
-constexpr decltype(auto) Find(Cntr& cntr, void const* elem, bool lazy_copy_elem,
-                              ElemPtrView* dst_elem_ptr_view, void* dst_cursor,
-                              void* dst_elem);
+template <IsAssocCntrForm CntrForm>
+constexpr decltype(auto) GetLBCursor(CntrForm&& cntr,
+                                     CursorOf(CntrForm&&) * dst_cursor);
 
-template <typename Cntr, hash::CanHash<void const*> KeyHasher,
-          comparison::CanCompare<void const*, void const*> KeyElemComparator>
-constexpr decltype(auto) Find(Cntr& cntr, void const* key,
-                              KeyHasher const& key_hasher,
-                              KeyElemComparator const& key_elem_cmptr,
-                              bool lazy_copy_elem,
-                              ElemPtrView* dst_elem_ptr_view, void* dst_cursor,
-                              void* dst_elem);
+template <IsAssocCntrForm CntrForm>
+constexpr decltype(auto) GetRBCursor(CntrForm&& cntr,
+                                     CursorOf(CntrForm&&) * dst_cursor);
 
-template <typename Cntr,
-          seq_endpoint::provider::IsProvider<Elem(Cntr)> Provider>
-constexpr decltype(auto) Insert(Cntr& cntr, void const* elem, Provider&& writer,
-                                void* dst_cursor);
+template <IsAssocCntrForm CntrForm>
+constexpr decltype(auto) PeekL(
+    CntrForm&& cntr, CursorOf(CntrForm&&) * dst_cursor,
+    resolving::Packet<ElemOf(CntrForm&&), ElemOf(CntrForm&&)>*
+        resolving_packet_ptr);
 
-template <typename Cntr, hash::CanHash<void const*> KeyHasher,
-          comparison::CanCompare<void const*, void const*> KeyElemComparator,
-          seq_endpoint::provider::IsProvider<Elem(Cntr)> Provider>
-constexpr decltype(auto) Insert(Cntr& cntr, void const* key,
-                                KeyHasher key_hasher,
-                                KeyElemComparator key_elem_cmptr,
-                                Provider&& writer, void* dst_cursor);
+template <IsAssocCntrForm CntrForm>
+constexpr decltype(auto) PeekR(
+    CntrForm&& cntr, CursorOf(CntrForm&&) * dst_cursor,
+    resolving::Packet<ElemOf(CntrForm&&), ElemOf(CntrForm&&)>*
+        resolving_packet_ptr);
 
-template <typename Cntr,
-          seq_endpoint::acceptor::IsAcceptor<Elem(Cntr)> Acceptor>
-constexpr decltype(auto) PopL(Cntr& cntr, size_t cnt, Acceptor&& acceptor);
+template <IsAssocCntrForm CntrForm>
+constexpr decltype(auto) Derefer(
+    CntrForm&& cntr, CursorOf(CntrForm&&) * pos_cursor,
+    resolving::Packet<ElemOf(CntrForm&&), ElemOf(CntrForm&&)>*
+        resolving_packet_ptr);
 
-template <typename Cntr,
-          seq_endpoint::acceptor::IsAcceptor<Elem(Cntr)> Acceptor>
-constexpr decltype(auto) PopR(Cntr& cntr, size_t cnt, Acceptor&& acceptor);
+template <IsAssocCntrForm CntrForm, typename Key>
+constexpr decltype(auto) Find(
+    CntrForm&& cntr, Key const& key, CursorOf(CntrForm&&) * dst_cursor,
+    resolving::Packet<ElemOf(CntrForm&&), ElemOf(CntrForm&&)>*
+        resolving_packet_ptr);
 
-template <typename Cntr,
-          seq_endpoint::acceptor::IsAcceptor<Elem(Cntr)> Acceptor>
-constexpr decltype(auto) Erase(Cntr& cntr, void* pos_cursor, size_t cnt,
-                               Acceptor&& acceptor);
+template <IsAssocCntrForm CntrForm,
+          seq_endpoint::provider::IsProvider<ElemOf(CntrForm&&)> Provider>
+constexpr decltype(auto) Write(CntrForm&& cntr, CursorOf(CntrForm) * pos_cursor,
+                               Provider&& provider,
+                               CursorOf(CntrForm) * dst_cursor);
 
-template <typename Cntr>
-constexpr decltype(auto) EraseAll(Cntr& cntr);
+template <IsAssocCntrForm CntrForm, typename Key,
+          seq_endpoint::provider::IsProvider<ElemOf(CntrForm&&)> Provider>
+constexpr decltype(auto) Insert(
+    CntrForm&& cntr, Key const& key, Provider&& provider,
+    CursorOf(CntrForm) * dst_cursor,
+    resolving::Packet<ElemOf(CntrForm&&), ElemOf(CntrForm&&)>*
+        resolving_packet_ptr);
 
-template <typename Cntr>
-constexpr decltype(auto) CopyCursor(Cntr& cntr, void* src_cursor,
-                                    void* dst_cursor);
+template <IsAssocCntrForm CntrForm,
+          seq_endpoint::acceptor::IsAcceptorInstOrRef<ElemOf(CntrForm)>
+              AcceptorInstOrRef>
+constexpr decltype(auto) PopL(CntrForm&& cntr, size_t cnt,
+                              AcceptorInstOrRef&& acceptor,
+                              CursorOf(CntrForm) * dst_cursor);
 
-template <typename Cntr>
-constexpr decltype(auto) AreEqualCursor(Cntr& cntr, void* cursor_a,
-                                        void* cursor_b);
+template <IsAssocCntrForm CntrForm,
+          seq_endpoint::acceptor::IsAcceptorInstOrRef<ElemOf(CntrForm)>
+              AcceptorInstOrRef>
+constexpr decltype(auto) PopR(CntrForm&& cntr, size_t cnt,
+                              AcceptorInstOrRef&& acceptor,
+                              CursorOf(CntrForm) * dst_cursor);
 
-template <typename Cntr>
-constexpr decltype(auto) CompareCursor(Cntr& cntr, void* cursor_a,
-                                       void* cursor_b);
+template <IsAssocCntrForm CntrForm,
+          seq_endpoint::acceptor::IsAcceptorInstOrRef<ElemOf(CntrForm)>
+              AcceptorInstOrRef>
+constexpr decltype(auto) Erase(CntrForm&& cntr, CursorOf(CntrForm) * pos_cursor,
+                               size_t cnt, AcceptorInstOrRef&& acceptor);
 
-template <typename Cntr>
-constexpr decltype(auto) GetCursorDist(Cntr& cntr, void* cursor_a,
-                                       void* cursor_b);
+template <IsAssocCntrForm CntrForm>
+constexpr decltype(auto) EraseAll(CntrForm&& cntr);
 
-template <typename Cntr>
-constexpr decltype(auto) GetCursorIdx(Cntr& cntr, void* cursor);
+template <IsAssocCntrForm CntrForm>
+constexpr decltype(auto) CopyCursor(CntrForm&& cntr,
+                                    CursorOf(CntrForm) * src_cursor,
+                                    CursorOf(CntrForm) * dst_cursor);
 
-template <typename Cntr>
-constexpr decltype(auto) CursorStepL(Cntr& cntr, void* cursor);
+template <IsAssocCntrForm CntrForm>
+constexpr bool AreEqualCursor(CntrForm&& cntr, CursorOf(CntrForm) * cursor_a,
+                              CursorOf(CntrForm) * cursor_b);
 
-template <typename Cntr>
-constexpr decltype(auto) CursorStepR(Cntr& cntr, void* cursor);
+template <IsAssocCntrForm CntrForm>
+constexpr comparison::Ordering CompareCursor(CntrForm&& cntr,
+                                             CursorOf(CntrForm) * cursor_a,
+                                             CursorOf(CntrForm) * cursor_b);
 
-template <typename Cntr>
-constexpr decltype(auto) CursorAdvanceL(Cntr& cntr, void* cursor, size_t step);
+template <IsAssocCntrForm CntrForm>
+constexpr size_t GetCursorDist(CntrForm&& cntr, CursorOf(CntrForm) * cursor_a,
+                               CursorOf(CntrForm) * cursor_b);
 
-template <typename Cntr>
-constexpr decltype(auto) CursorAdvanceR(Cntr& cntr, void* cursor, size_t step);
+template <IsAssocCntrForm CntrForm>
+constexpr size_t GetCursorIdx(CntrForm&& cntr, CursorOf(CntrForm) * cursor);
 
-struct TypeErasedWrapper {
-    void const* ptr;
-};
+template <IsAssocCntrForm CntrForm>
+constexpr decltype(auto) CursorStepL(CntrForm&& cntr,
+                                     CursorOf(CntrForm) * cursor);
 
+template <IsAssocCntrForm CntrForm>
+constexpr decltype(auto) CursorStepR(CntrForm&& cntr,
+                                     CursorOf(CntrForm) * cursor);
+
+template <IsAssocCntrForm CntrForm>
+constexpr decltype(auto) CursorAdvanceL(CntrForm&& cntr,
+                                        CursorOf(CntrForm) * cursor,
+                                        size_t step);
+
+template <IsAssocCntrForm CntrForm>
+constexpr decltype(auto) CursorAdvanceR(CntrForm&& cntr,
+                                        CursorOf(CntrForm) * cursor,
+                                        size_t step);
+
+template <meta::IsNonQualObjectType Elem>
 struct VTable {
     size_t (*get_elem_cnt)(void* cntr);
 
     size_t (*get_max_elem_cnt)(void* cntr);
 
-    void (*get_lb_cursor)(void* cntr, void* dst_cursor);
+    void (*get_lb_cursor)(void* cntr, CursorLimit* dst_cursor);
 
-    void (*get_rb_cursor)(void* cntr, void* dst_cursor);
+    void (*get_rb_cursor)(void* cntr, CursorLimit* dst_cursor);
 
-    void (*peek_l)(void* cntr, bool lazy_copy_elem,
-                   assoc_cntr::ElemPtrView* dst_elem_ptr_view, void* dst_cursor,
-                   void* dst_elem);
+    void (*peek_l)(void* cntr, CursorLimit* dst_cursor,
+                   resolving::Packet<Elem, Elem>* resolving_packet);
 
-    void (*peek_r)(void* cntr, bool lazy_copy_elem,
-                   assoc_cntr::ElemPtrView* dst_elem_ptr_view, void* dst_cursor,
-                   void* dst_elem);
+    void (*peek_r)(void* cntr, CursorLimit* dst_cursor,
+                   resolving::Packet<Elem, Elem>* resolving_packet);
 
-    void (*derefer)(void* cntr, void* pos_cursor, bool lazy_copy_elem,
-                    assoc_cntr::ElemPtrView* dst_elem_ptr_view, void* dst_elem);
+    void (*derefer)(void* cntr, CursorLimit* pos_cursor,
+                    resolving::Packet<Elem, Elem>* resolving_packet);
 
-    struct {
-        struct {
-            void (*fn)(void* cntr, void const* elem, bool lazy_copy_elem,
-                       ElemPtrView* dst_elem_ptr_view, void* dst_cursor,
-                       void* dst_elem);
-        } with_elem;
-
-        struct {
-            void (*fn)(void* cntr, void const* key,
-                       hash_ref::Hasher const& key_hasher,
-                       poly_comparison::Comparator const& key_elem_cmptr,
-                       bool lazy_copy_elem, ElemPtrView* dst_elem_ptr_view,
-                       void* dst_cursor, void* dst_elem);
-        } with_key;
-    } find;
+    bool (*find)(void* cntr, WrappedKey const& wrapped_key,
+                 CursorLimit* dst_cursor,
+                 resolving::Packet<Elem, Elem>* resolving_packet);
 
     struct {
-        struct {
-            void (*empty)(void* cntr, void const* elem, EmptyWriter writer,
-                          void* dst_cursor);
-            void (*fn)(void* cntr, void const* elem, FnWriter writer,
-                       void* dst_cursor);
-        } with_elem;
+        void (*basic)(void* cntr, CursorLimit* pos_cursor,
+                      seq_endpoint::provider::BasicProvider provider,
+                      CursorLimit* dst_cursor);
 
-        struct {
-            void (*empty)(void* cntr, void const* key,
-                          hash_ref::Hasher const& key_hasher,
-                          poly_comparison::Comparator const& key_elem_cmptr,
-                          EmptyWriter writer, void* dst_cursor);
-            void (*fn)(void* cntr, void const* key,
-                       hash_ref::Hasher const& key_hasher,
-                       poly_comparison::Comparator const& key_elem_cmptr,
-                       FnWriter writer, void* dst_cursor);
-        } with_key;
+        void (*poly)(void* cntr, CursorLimit* pos_cursor,
+                     poly_seq_endpoint::provider::Provider<Elem> provider,
+                     CursorLimit* dst_cursor);
+    } write;
+
+    struct {
+        void (*basic)(void* cntr, WrappedKey const& wrapped_key,
+                      seq_endpoint::provider::BasicProvider provider,
+                      CursorLimit* dst_cursor,
+                      resolving::Packet<Elem, Elem>* resolving_packet);
+
+        void (*poly)(void* cntr, WrappedKey const& wrapped_key,
+                     poly_seq_endpoint::provider::Provider<Elem> provider,
+                     CursorLimit* dst_cursor,
+                     resolving::Packet<Elem, Elem>* resolving_packet);
     } insert;
 
     struct {
-        void (*empty)(void* cntr, size_t cnt, EmptyReader acceptor);
-        void (*lin_seq)(void* cntr, size_t cnt, LinSeqReader& acceptor);
-        void (*fn)(void* cntr, size_t cnt, FnReader acceptor);
+        void (*basic)(void* cntr, size_t cnt,
+                      seq_endpoint::acceptor::BasicAcceptor acceptor,
+                      CursorLimit* dst_cursor);
+
+        void (*poly)(void* cntr, size_t cnt,
+                     poly_seq_endpoint::acceptor::Acceptor<Elem> acceptor,
+                     CursorLimit* dst_cursor);
     } pop_l;
 
     struct {
-        void (*empty)(void* cntr, size_t cnt, EmptyReader acceptor);
-        void (*lin_seq)(void* cntr, size_t cnt, LinSeqReader& acceptor);
-        void (*fn)(void* cntr, size_t cnt, FnReader acceptor);
+        void (*basic)(void* cntr, size_t cnt,
+                      seq_endpoint::acceptor::BasicAcceptor acceptor,
+                      CursorLimit* dst_cursor);
+
+        void (*poly)(void* cntr, size_t cnt,
+                     poly_seq_endpoint::acceptor::Acceptor<Elem> acceptor,
+                     CursorLimit* dst_cursor);
     } pop_r;
 
     struct {
-        void (*empty)(void* cntr, void* pos_cursor, size_t cnt,
-                      EmptyReader acceptor);
-        void (*lin_seq)(void* cntr, void* pos_cursor, size_t cnt,
-                        LinSeqReader& acceptor);
-        void (*fn)(void* cntr, void* pos_cursor, size_t cnt, FnReader acceptor);
+        void (*basic)(void* cntr, CursorLimit* pos_cursor,
+                      seq_endpoint::acceptor::BasicAcceptor acceptor);
+
+        void (*poly)(void* cntr, CursorLimit* pos_cursor,
+                     poly_seq_endpoint::acceptor::Acceptor<Elem> acceptor);
     } erase;
 
-    void (*erase_all)(void* cntr);
+    struct {
+        void (*basic)(void* cntr,
+                      seq_endpoint::acceptor::BasicAcceptor acceptor);
 
-    void (*copy_cursor)(void* cntr, void* src_cursor, void* dst_cursor);
+        void (*poly)(void* cntr,
+                     poly_seq_endpoint::acceptor::Acceptor<Elem> acceptor);
+    } erase_all;
 
-    bool (*are_equal_cursor)(void* cntr, void* cursor_a, void* cursor_b);
+    void (*copy_cursor)(void* cntr, CursorLimit* src_cursor,
+                        CursorLimit* dst_cursor);
 
-    comparison::Ordering (*compare_cursor)(void* cntr, void* cursor_a,
-                                           void* cursor_b);
+    bool (*are_equal_cursor)(void* cntr, CursorLimit* cursor_a,
+                             CursorLimit* cursor_b);
 
-    size_t (*get_cursor_dist)(void* cntr, void* cursor_a, void* cursor_b);
+    comparison::Ordering (*compare_cursor)(void* cntr, CursorLimit* cursor_a,
+                                           CursorLimit* cursor_b);
 
-    size_t (*get_cursor_idx)(void* cntr, void* cursor);
+    size_t (*get_cursor_dist)(void* cntr, CursorLimit* cursor_a,
+                              CursorLimit* cursor_b);
 
-    void (*cursor_step_l)(void* cntr, void* cursor);
+    size_t (*get_cursor_idx)(void* cntr, CursorLimit* cursor);
 
-    void (*cursor_step_r)(void* cntr, void* cursor);
+    void (*cursor_step_l)(void* cntr, CursorLimit* cursor);
 
-    void (*cursor_advance_l)(void* cntr, void* cursor, size_t step);
+    void (*cursor_step_r)(void* cntr, CursorLimit* cursor);
 
-    void (*cursor_advance_r)(void* cntr, void* cursor, size_t step);
+    void (*cursor_advance_l)(void* cntr, CursorLimit* cursor, size_t step);
+
+    void (*cursor_advance_r)(void* cntr, CursorLimit* cursor, size_t step);
 };
 
-template <typename Cntr>
-constexpr VTable BuildVTableBasic();
-
-template <typename Cntr, typename = void>
-struct BuildVTableImpl {
-    static constexpr VTable Call();
-};
-
-template <typename Cntr>
-constexpr VTable BuildVTable();
-
-template <typename Cntr>
-constexpr VTable const& GetVTable();
+template <IsAssocCntrQual CntrQual>
+constexpr VTable<ElemOf(CntrQual)> const& GetVTable();
 
 }  // namespace zeta::core::assoc_cntr

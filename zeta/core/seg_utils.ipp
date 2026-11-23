@@ -64,12 +64,12 @@ constexpr void seg_utils::SegShoveR(circular_array::Cntr<Elem>& l_ca,
 }
 
 template <meta::IsObjectType Elem,
-          seq_endpoint::provider::IsProvider<Elem> Provider>
+          seq_endpoint::provider::IsProviderInstOrRef<Elem> ProviderRemoveQual>
 constexpr void seg_utils::SegInsertShoveL(circular_array::Cntr<Elem>& l_ca,
                                           circular_array::Cntr<Elem>& r_ca,
                                           size_t rl_cnt, size_t ins_cnt,
                                           size_t shove_cnt,
-                                          Provider&& provider) {
+                                          ProviderRemoveQual&& provider) {
     size_t l_vac{ l_ca.slot_cnt - l_ca.elem_cnt };
     size_t r_vac{ r_ca.slot_cnt - r_ca.elem_cnt };
 
@@ -114,12 +114,12 @@ constexpr void seg_utils::SegInsertShoveL(circular_array::Cntr<Elem>& l_ca,
 }
 
 template <meta::IsObjectType Elem,
-          seq_endpoint::provider::IsProvider<Elem> Provider>
+          seq_endpoint::provider::IsProviderInstOrRef<Elem> ProviderInstOrRef>
 constexpr void seg_utils::SegInsertShoveR(circular_array::Cntr<Elem>& l_ca,
                                           circular_array::Cntr<Elem>& r_ca,
                                           size_t lr_cnt, size_t ins_cnt,
                                           size_t shove_cnt,
-                                          Provider&& provider) {
+                                          ProviderInstOrRef&& provider) {
     size_t l_vac{ l_ca.slot_cnt - l_ca.elem_cnt };
     size_t r_vac{ r_ca.slot_cnt - r_ca.elem_cnt };
 
@@ -172,12 +172,12 @@ constexpr void seg_utils::SegInsertShoveR(circular_array::Cntr<Elem>& l_ca,
 }
 
 template <meta::IsObjectType Elem,
-          seq_endpoint::acceptor::IsAcceptor<Elem> Acceptor>
+          seq_endpoint::acceptor::IsAcceptorInstOrRef<Elem> AcceptorInstOrRef>
 constexpr void seg_utils::SegEraseShoveL(circular_array::Cntr<Elem>& l_ca,
                                          circular_array::Cntr<Elem>& r_ca,
                                          size_t rl_cnt, size_t ers_cnt,
                                          size_t shove_cnt,
-                                         Acceptor&& acceptor) {
+                                         AcceptorInstOrRef&& acceptor) {
     size_t l_vac{ l_ca.slot_cnt - l_ca.elem_cnt };
 
     ZETA_Core_DebugUtils_Diag_PromiseAssert(rl_cnt <= r_ca.elem_cnt);
@@ -224,12 +224,12 @@ constexpr void seg_utils::SegEraseShoveL(circular_array::Cntr<Elem>& l_ca,
 }
 
 template <meta::IsObjectType Elem,
-          seq_endpoint::acceptor::IsAcceptor<Elem> Acceptor>
+          seq_endpoint::acceptor::IsAcceptorInstOrRef<Elem> AcceptorInstOrRef>
 constexpr void seg_utils::SegEraseShoveR(circular_array::Cntr<Elem>& l_ca,
                                          circular_array::Cntr<Elem>& r_ca,
                                          size_t lr_cnt, size_t ers_cnt,
                                          size_t shove_cnt,
-                                         Acceptor&& acceptor) {
+                                         AcceptorInstOrRef&& acceptor) {
     size_t r_vac{ r_ca.slot_cnt - r_ca.elem_cnt };
 
     ZETA_Core_DebugUtils_Diag_PromiseAssert(lr_cnt <= l_ca.elem_cnt);

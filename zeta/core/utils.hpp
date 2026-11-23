@@ -24,16 +24,6 @@ constexpr decltype(auto) Sum(T0&& x0, Ts&&... xs);
 template <typename Node, typename GetLinkFunc>
 pair::Pair<Node*, size_t> GetMostLink(Node* n, GetLinkFunc const& get_link);
 
-constexpr int MemCompare(void const* a, void const* b, size_t size);
-
-constexpr void MemSwap(void* x, void* y, size_t size);
-
-constexpr void MemCopy(void* dst, void const* src, size_t size);
-
-constexpr void MemMove(void* dst, void const* src, size_t size);
-
-constexpr void* MemRotate(void* data, size_t l_size, size_t r_size);
-
 template <typename T>
 constexpr T* PtrInc(T* ptr, size_t shift);
 

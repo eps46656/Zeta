@@ -5,6 +5,7 @@
 #include <zeta/core/integral.hpp>
 #include <zeta/core/integral_math.ipp>
 #include <zeta/core/lifecycle.hpp>
+#include <zeta/core/mem_ops.ipp>
 #include <zeta/core/meta.hpp>
 #include <zeta/core/pair.hpp>
 #include <zeta/core/reduce.ipp>
@@ -50,68 +51,6 @@ pair::Pair<Node*, size_t> utils::GetMostLink(Node* n,
         if (n_nxt == nullptr) { return { n, i }; }
         n = n_nxt;
     }
-}
-
-constexpr int utils::MemCompare(void const* a, void const* b, size_t size) {
-    if (a == b || size == 0) { return 0; }
-
-    ZETA_Core_DebugUtils_Diag_PromiseAssert(a != nullptr);
-    ZETA_Core_DebugUtils_Diag_PromiseAssert(b != nullptr);
-
-    return __builtin_memcmp(a, b, size);
-}
-
-constexpr void utils::MemSwap(void* x_, void* y_, size_t size) {
-    auto* x{ static_cast<char*>(x_) };
-    auto* y{ static_cast<char*>(y_) };
-
-    if (x == y || size == 0) { return; }
-
-    ZETA_Core_DebugUtils_Diag_PromiseAssert(x != nullptr);
-    ZETA_Core_DebugUtils_Diag_PromiseAssert(y != nullptr);
-
-    for (size_t i{ 0 }; i < size; ++i) { (Swap)(x[i], y[i]); }
-}
-
-constexpr void utils::MemCopy(void* dst, void const* src, size_t size) {
-    if (dst == src || size == 0) { return; }
-
-    ZETA_Core_DebugUtils_Diag_PromiseAssert(dst != nullptr);
-    ZETA_Core_DebugUtils_Diag_PromiseAssert(src != nullptr);
-
-    __builtin_memcpy(dst, src, size);
-}
-
-constexpr void utils::MemMove(void* dst, void const* src, size_t size) {
-    if (dst == src || size == 0) { return; }
-
-    ZETA_Core_DebugUtils_Diag_PromiseAssert(dst != nullptr);
-    ZETA_Core_DebugUtils_Diag_PromiseAssert(src != nullptr);
-
-    __builtin_memmove(dst, src, size);
-}
-
-constexpr void* utils::MemRotate(void* data_, size_t l_size, size_t r_size) {
-    auto* data{ static_cast<char*>(data_) };
-
-    if (l_size == 0 && r_size == 0) { return data; }
-
-    ZETA_Core_DebugUtils_Diag_PromiseAssert(data != nullptr);
-
-    char* ret{ data + r_size };
-
-    char* end{ data + l_size + r_size };
-
-    for (char* iter{ data }; 0 < l_size && 0 < r_size;) {
-        char* jter{ iter + l_size };
-
-        for (; jter != end; ++iter, ++jter) { Swap(*iter, *jter); }
-
-        r_size %= l_size;
-        l_size -= r_size;
-    }
-
-    return ret;
 }
 
 template <typename T>
@@ -165,7 +104,7 @@ constexpr void EquistrideLinSeqCopy_(void* dst_, void const* src_,
         elem_size <= static_cast<size_t>(integral_math::Abs(elem_stride)));
 
     if (elem_stride == 0 || cnt == 1) {
-        (MemCopy)(dst, src, elem_size);
+        mem_ops::MemCopy(dst, src, elem_size);
         return;
     }
 
@@ -182,12 +121,12 @@ constexpr void EquistrideLinSeqCopy_(void* dst_, void const* src_,
     }
 
     if (elem_size == static_cast<size_t>(elem_stride)) {
-        (MemCopy)(dst, src, static_cast<size_t>(shift + elem_stride));
+        mem_ops::MemCopy(dst, src, static_cast<size_t>(shift + elem_stride));
         return;
     }
 
     for (size_t i{ 0 }; i < cnt; ++i, dst += elem_stride, src += elem_stride) {
-        (MemCopy)(dst, src, elem_size);
+        mem_ops::MemCopy(dst, src, elem_size);
     }
 }
 
@@ -302,13 +241,13 @@ constexpr void LinSeqCopy_(void* dst_, void const* src_, size_t elem_size,
     ZETA_Core_DebugUtils_Diag_PromiseAssert(src != nullptr);
 
     if (dst_elem_stride == 0 || cnt == 1) {  // src_elem_stride == 0
-        (MemCopy)(dst, src, elem_size);
+        mem_ops::MemCopy(dst, src, elem_size);
         return;
     }
 
     if (elem_size == static_cast<size_t>(dst_elem_stride) &&
         elem_size == static_cast<size_t>(src_elem_stride)) {
-        (MemCopy)(dst, src, elem_size * cnt);
+        mem_ops::MemCopy(dst, src, elem_size * cnt);
         return;
     }
 
@@ -318,14 +257,14 @@ constexpr void LinSeqCopy_(void* dst_, void const* src_, size_t elem_size,
         if (neg_elem_size == dst_elem_stride &&
             neg_elem_size == src_elem_stride) {
             size_t shift{ elem_size * (cnt - 1) };
-            (MemCopy)(dst - shift, src - shift, shift + elem_size);
+            mem_ops::MemCopy(dst - shift, src - shift, shift + elem_size);
             return;
         }
     }
 
     for (size_t i{ 0 }; i < cnt;
          ++i, dst += dst_elem_stride, src += src_elem_stride) {
-        (MemCopy)(dst, src, elem_size);
+        mem_ops::MemCopy(dst, src, elem_size);
     }
 }
 
@@ -404,7 +343,7 @@ constexpr void EquistrideLinSeqMove_(void* dst_, void const* src_,
         elem_size <= static_cast<size_t>(integral_math::Abs(elem_stride)));
 
     if (elem_stride == 0 || cnt == 1) {
-        (MemCopy)(dst, src, elem_size);
+        mem_ops::MemCopy(dst, src, elem_size);
         return;
     }
 
@@ -419,7 +358,7 @@ constexpr void EquistrideLinSeqMove_(void* dst_, void const* src_,
     }
 
     if (elem_size == static_cast<size_t>(elem_stride)) {
-        (MemMove)(dst, src, static_cast<size_t>(shift + elem_stride));
+        mem_ops::MemMove(dst, src, static_cast<size_t>(shift + elem_stride));
         return;
     }
 
@@ -440,7 +379,7 @@ constexpr void EquistrideLinSeqMove_(void* dst_, void const* src_,
             diff) {
         for (size_t i{ 0 }; i < cnt;
              ++i, dst += elem_stride, src += elem_stride) {
-            (MemCopy)(dst, src, elem_size);
+            mem_ops::MemCopy(dst, src, elem_size);
         }
 
         return;
@@ -449,7 +388,7 @@ constexpr void EquistrideLinSeqMove_(void* dst_, void const* src_,
     if (diff < 0) {
         for (size_t i{ 0 }; i < cnt;
              ++i, dst += elem_stride, src += elem_stride) {
-            (MemMove)(dst, src, elem_size);
+            mem_ops::MemMove(dst, src, elem_size);
         }
 
         return;
@@ -461,12 +400,12 @@ constexpr void EquistrideLinSeqMove_(void* dst_, void const* src_,
     if (diff < static_cast<ptrdiff_t>(elem_stride)) {
         for (size_t i{ 0 }; i < cnt;
              ++i, dst -= elem_stride, src -= elem_stride) {
-            (MemCopy)(dst, src, elem_size);
+            mem_ops::MemCopy(dst, src, elem_size);
         }
     } else {
         for (size_t i{ 0 }; i < cnt;
              ++i, dst -= elem_stride, src -= elem_stride) {
-            (MemMove)(dst, src, elem_size);
+            mem_ops::MemMove(dst, src, elem_size);
         }
     }
 }
@@ -509,7 +448,7 @@ constexpr void utils::LinSeqMove(void* dst_, void const* src_, size_t elem_size,
     ZETA_Core_DebugUtils_Diag_PromiseAssert(src != nullptr);
 
     if (dst_elem_stride == 0 || cnt == 1) {  // src_elem_stride == 0
-        (MemMove)(dst, src, elem_size);
+        mem_ops::MemMove(dst, src, elem_size);
         return;
     }
 
@@ -519,11 +458,11 @@ constexpr void utils::LinSeqMove(void* dst_, void const* src_, size_t elem_size,
     char const* src_end{ src + src_elem_stride * (cnt - 1) + elem_size };
 
     if (src_elem_stride == 0) {
-        (MemMove)(dst, src, elem_size);
+        mem_ops::MemMove(dst, src, elem_size);
 
         for (char* dst_iter{ dst + dst_elem_stride }; dst_iter != dst_end;
              dst_iter += dst_elem_stride) {
-            (MemCopy)(dst_iter, dst, elem_size);
+            mem_ops::MemCopy(dst_iter, dst, elem_size);
         }
 
         return;
@@ -551,8 +490,8 @@ constexpr void utils::LinSeqMove(void* dst_, void const* src_, size_t elem_size,
         size_t cur_cnt{ cnts[buffer_i] };
 
         if (cur_cnt == 1) {
-            (MemMove)(dst + dst_elem_stride * cur_beg,
-                      src + src_elem_stride * cur_beg, elem_size);
+            mem_ops::MemMove(dst + dst_elem_stride * cur_beg,
+                             src + src_elem_stride * cur_beg, elem_size);
 
             continue;
         }
@@ -600,7 +539,7 @@ constexpr void* utils::LinSeqRotate(void* data_, size_t width, size_t stride,
     ZETA_Core_DebugUtils_Diag_PromiseAssert(width <= stride);
 
     if (width == stride) {
-        return (MemRotate)(data, stride * l_size, stride * r_size);
+        return mem_ops::MemRotate(data, stride * l_size, stride * r_size);
     }
 
     if (l_size == 0 && r_size == 0) { return data; }
@@ -615,7 +554,7 @@ constexpr void* utils::LinSeqRotate(void* data_, size_t width, size_t stride,
         char* jter{ iter + l_size };
 
         for (; jter != end; iter += stride, jter += stride) {
-            (MemSwap)(iter, jter, width);
+            mem_ops::MemSwap(iter, jter, width);
         }
 
         r_size %= l_size;
@@ -633,12 +572,12 @@ constexpr UnsignedIntegral utils::SimpleUnsignedIntegralHash(
     x ^= salt;
 
 #if 64 <= ZETA_Core_ullong_width
-    x = (x ^ (x >> 30U)) * 0xbf58476d1ce4e5b9ULL;
-    x = (x ^ (x >> 27U)) * 0x94d049bb133111ebULL;
+    x = (x ^ (x >> 30U)) * 0xBF58476D1CE4E5B9ULL;
+    x = (x ^ (x >> 27U)) * 0X94D049BB133111EBULL;
     x = x ^ (x >> 31U);
 #elif 32 <= ZETA_Core_ullong_width
-    x = (x ^ (x >> 16U)) * 0x45d9f3bULL;
-    x = (x ^ (x >> 16U)) * 0x45d9f3bULL;
+    x = (x ^ (x >> 16U)) * 0X45D9F3BULL;
+    x = (x ^ (x >> 16U)) * 0X45D9F3BULL;
     x = x ^ (x >> 16U);
 #else
 #error "Unsupported architecture."

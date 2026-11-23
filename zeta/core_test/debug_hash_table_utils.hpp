@@ -1,70 +1,84 @@
 #pragma once
 
 #include <zeta/core/assoc_cntr.hpp>
-#include <zeta/core/assoc_cntr_ref.hpp>
-#include <zeta/core/assoc_cntr_ref.ipp>
 #include <zeta/core/comparison.ipp>
 #include <zeta/core/debug_hash_table.hpp>
 #include <zeta/core/debug_hash_table.ipp>
 #include <zeta/core/function_ref.hpp>
 #include <zeta/core/hash.ipp>
-#include <zeta/core/hash_ref.ipp>
+#include <zeta/core/lifecycle.ipp>
+#include <zeta/core/poly_assoc_cntr.hpp>
+#include <zeta/core/poly_assoc_cntr.ipp>
+#include <zeta/core/poly_hash.ipp>
 #include <zeta/core_test/assoc_cntr_utils.hpp>
 
 namespace zeta::core_test::debug_hash_table_utils {
 
-using AssocCntrRef = core::assoc_cntr_ref::Cntr;
-
-namespace DebugHashTableNS = core::debug_hash_table;
+template <core::meta::IsNonQualObjectType Elem>
 using DebugHashTable =
-    DebugHashTableNS::Cntr<core::hash_ref::Hasher,
-                           core::poly_comparison::Comparator>;
+    core::debug_hash_table::Cntr<Elem, core::hash::UniversalBasicHasher,
+                                 core::comparison::UniversalBasicComparator>;
 
+template <core::meta::IsNonQualObjectType Elem>
 struct DebugHashTablePack {
-    DebugHashTable debug_ht;
+    core::hash::BasicHasher<Elem> elem_hasher;
+    core::comparison::BasicComparator<Elem, Elem> elem_cmptr;
+
+    DebugHashTable<Elem> debug_ht;
+
+    constexpr DebugHashTablePack()
+        : debug_ht{ ZETA_Core_Lifecycle_PackConstructArgs(
+                        elem_hasher, core::meta::TypeWrapper<Elem>{}),
+                    ZETA_Core_Lifecycle_PackConstructArgs(
+                        elem_cmptr, core::meta::TypeWrapper<Elem>{},
+                        core::meta::TypeWrapper<Elem>{}) } {}
 };
 
-template <typename Elem>
-AssocCntrRef Create();
+template <core::meta::IsNonQualObjectType Elem>
+constexpr DebugHashTable<Elem>* Create();
 
-void Sanitize(void const*);
+constexpr void Sanitize(void const*);
 
-void Destroy(void* dht);
+template <core::meta::IsNonQualObjectType Elem>
+constexpr void Destroy(void* dht);
 
-template <typename Elem>
-AssocCntrRef Create() {
-    DebugHashTablePack* pack{ new DebugHashTablePack{} };
+constexpr void Func(DebugHashTable<int>& x,
+                    DebugHashTable<int>::Cursor* cursor_ptr) {
+    x.Write(core::assoc_cntr::Tag{}, cursor_ptr,
+            core::seq_endpoint::provider::BasicProvider{}, cursor_ptr);
 
-    pack->debug_ht.elem_size = sizeof(Elem);
+    // x.CompareCursor(core::assoc_cntr::Tag{}, cursor_ptr, cursor_ptr);
 
-    pack->debug_ht.hasher_proxy.elem_hasher.Set(
-        core::hash::BasicHasher<Elem>{}, core::meta::TypeWrapper<Elem>{});
+    x.PopL(core::assoc_cntr::Tag{}, 3,
+           core::seq_endpoint::acceptor::BasicAcceptor{}, cursor_ptr);
+}
 
-    pack->debug_ht.eq_proxy.elem_cmptr.Set(
-        core::comparison::BasicComparator<Elem, Elem>{},
-        core::meta::TypeWrapper<Elem>{}, core::meta::TypeWrapper<Elem>{});
+static_assert(zeta::core::assoc_cntr::IsAssocCntr<DebugHashTable<int>>);
 
-    pack->debug_ht.Init();
+template <core::meta::IsNonQualObjectType Elem>
+constexpr DebugHashTable<Elem>* Create() {
+    DebugHashTablePack<Elem>* pack{ new DebugHashTablePack<Elem>{} };
 
     static_assert(
         zeta::core::assoc_cntr::IsAssocCntr<decltype(pack->debug_ht)>);
 
-    // AssocCntrRef assoc_cntr_ref{ pack->debug_ht };
-    AssocCntrRef assoc_cntr_ref;
-
     assoc_cntr_utils::AddSanitizeFunc(&pack->debug_ht, Sanitize);
 
-    assoc_cntr_utils::AddDestroyFunc(&pack->debug_ht, Destroy);
+    assoc_cntr_utils::AddDestroyFunc(&pack->debug_ht, Destroy<Elem>);
 
-    return assoc_cntr_ref;
+    return &pack->debug_ht;
 }
 
-inline void Sanitize(void const*) {}
+constexpr void Sanitize(void const*) {}
 
-inline void Destroy(void* dht_) {
-    DebugHashTable* dht{ static_cast<DebugHashTable*>(dht_) };
+template <core::meta::IsNonQualObjectType Elem>
+constexpr void Destroy(void* dht_) {
+    DebugHashTable<Elem>* dht{ static_cast<DebugHashTable<Elem>*>(dht_) };
 
-    dht->Deinit();
+    DebugHashTablePack<Elem>* pack{ ZETA_Core_MemberToStruct(
+        DebugHashTablePack<Elem>, debug_ht, dht) };
+
+    delete pack;
 }
 
 }  // namespace zeta::core_test::debug_hash_table_utils

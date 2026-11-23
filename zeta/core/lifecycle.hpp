@@ -5,7 +5,7 @@
 #include <zeta/core/tuple.ipp>
 
 #define ZETA_Core_Lifecycle_PackConstructArgs(...) \
-    ::zeta::core::lifecycle::detail::PackConstructArgs(__VA_ARGS__)
+    ::zeta::core::lifecycle::detail::Pack(__VA_ARGS__)
 
 #define ZETA_Core_Lifecycle_UnpackConstructArgs(Target, Arg, arg) \
     ::zeta::core::lifecycle::detail::Unpack(                      \
@@ -14,7 +14,7 @@
 
 namespace zeta::core::lifecycle {
 
-struct DirectConstructTag {};
+struct InternalConstructTag {};
 
 namespace detail {
 
@@ -44,7 +44,7 @@ constexpr decltype(auto) Pack(Arg0&& arg0, Args&&... args) {
         return meta::Forward<Arg0>(arg0);
     } else {
         return ConstructArgsTuple<Arg0&&, Args&&...>{
-            meta::Forward<Arg0>(arg0), meta::Forward<Args>(args)...
+            { meta::Forward<Arg0>(arg0), meta::Forward<Args>(args)... }
         };
     }
 }
@@ -52,7 +52,7 @@ constexpr decltype(auto) Pack(Arg0&& arg0, Args&&... args) {
 template <typename Target, typename... Args, size_t... ArgIdxes>
 constexpr Target UnpackConstructArgsTuple(
     meta::TypeWrapper<Target>,
-    ConstructArgsTuple<Args&&...> const& construct_args_tuple,
+    ConstructArgsTuple<Args...> const& construct_args_tuple,
     static_seq::StaticSeq<size_t, ArgIdxes...>) {
     return { construct_args_tuple.template ForwardAccess<ArgIdxes>()... };
 }
@@ -221,46 +221,90 @@ constexpr StorageSemantics StorageSemanticsToRight{ []() {
 namespace detail {
 
 template <typename T>
-struct ForwardStorageSemanticsImpl_ {
+struct InferStorageSemanticsFromReferenceImpl_ {
     static_assert(false);
 };
 
 template <meta::IsNonConstObjectType T>
-struct ForwardStorageSemanticsImpl_<T> {
+struct InferStorageSemanticsFromReferenceImpl_<T> {
     static constexpr StorageSemantics value{ StorageSemantics::RightObj };
 };
 
 template <meta::IsNonConstObjectType T>
-struct ForwardStorageSemanticsImpl_<T&> {
+struct InferStorageSemanticsFromReferenceImpl_<T&> {
     static constexpr StorageSemantics value{ StorageSemantics::LeftObj };
 };
 
 template <meta::IsNonConstObjectType T>
-struct ForwardStorageSemanticsImpl_<T&&> {
+struct InferStorageSemanticsFromReferenceImpl_<T&&> {
     static constexpr StorageSemantics value{ StorageSemantics::RightObj };
 };
 
 template <meta::IsNonConstObjectType T>
-struct ForwardStorageSemanticsImpl_<T const> {
+struct InferStorageSemanticsFromReferenceImpl_<T const> {
     static constexpr StorageSemantics value{ StorageSemantics::ConstRightObj };
 };
 
 template <meta::IsNonConstObjectType T>
-struct ForwardStorageSemanticsImpl_<T const&> {
+struct InferStorageSemanticsFromReferenceImpl_<T const&> {
     static constexpr StorageSemantics value{ StorageSemantics::ConstLeftObj };
 };
 
 template <meta::IsNonConstObjectType T>
-struct ForwardStorageSemanticsImpl_<T const&&> {
+struct InferStorageSemanticsFromReferenceImpl_<T const&&> {
     static constexpr StorageSemantics value{ StorageSemantics::ConstRightObj };
 };
 
 }  // namespace detail
 
 template <typename T>
-constexpr StorageSemantics ForwardStorageSemantics{
-    detail::ForwardStorageSemanticsImpl_<T>::value
+constexpr StorageSemantics InferStorageSemanticsFromReference{
+    detail::InferStorageSemanticsFromReferenceImpl_<T>::value
 };
+
+namespace detail {
+
+template <StorageSemantics semantics, meta::IsNonConstObjectType Obj>
+struct ImposeStorageSemanticsToObject_;
+
+template <meta::IsNonConstObjectType Obj>
+struct ImposeStorageSemanticsToObject_<StorageSemantics::Null, Obj> {
+    using type = Obj;
+};
+
+template <meta::IsNonConstObjectType Obj>
+struct ImposeStorageSemanticsToObject_<StorageSemantics::ConstructingMemToObj,
+                                       Obj> {};
+
+template <meta::IsNonConstObjectType Obj>
+struct ImposeStorageSemanticsToObject_<StorageSemantics::DestructingObjToMem,
+                                       Obj> {};
+
+template <meta::IsNonConstObjectType Obj>
+struct ImposeStorageSemanticsToObject_<StorageSemantics::LeftObj, Obj> {
+    using Type = Obj&;
+};
+
+template <meta::IsNonConstObjectType Obj>
+struct ImposeStorageSemanticsToObject_<StorageSemantics::ConstLeftObj, Obj> {
+    using Type = Obj const&;
+};
+
+template <meta::IsNonConstObjectType Obj>
+struct ImposeStorageSemanticsToObject_<StorageSemantics::RightObj, Obj> {
+    using Type = Obj&&;
+};
+
+template <meta::IsNonConstObjectType Obj>
+struct ImposeStorageSemanticsToObject_<StorageSemantics::ConstRightObj, Obj> {
+    using Type = Obj const&&;
+};
+
+}  // namespace detail
+
+template <StorageSemantics semantics, meta::IsNonConstObjectType Obj>
+using ImposeStorageSemanticsToObject =
+    detail::ImposeStorageSemanticsToObject_<semantics, Obj>::Type;
 
 template <meta::IsNonConstObjectType Obj>
 struct DynamicStorageView;
@@ -408,7 +452,8 @@ template <meta::IsNonConstObjectType Obj>
 using ConstRightObjView = StorageView<StorageSemantics::ConstRightObj, Obj>;
 
 template <typename T, meta::IsNonConstObjectType Obj>
-using ForwardStorageView = StorageView<ForwardStorageSemantics<T>, Obj>;
+using ForwardStorageView =
+    StorageView<InferStorageSemanticsFromReference<T>, Obj>;
 
 namespace detail {
 

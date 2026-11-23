@@ -1,6 +1,5 @@
 #pragma once
 
-#include <zeta/core/define.hpp>
 #include <zeta/core/integral.hpp>
 
 namespace zeta::core::sha256 {

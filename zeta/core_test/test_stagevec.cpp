@@ -27,7 +27,7 @@ using DebugDeque = zeta::core::debug_deque::Cntr<Elem>;
 
 inline void test_seq_cntr() {
     unsigned random_seed{ static_cast<unsigned>(time(nullptr)) };
-    unsigned fixed_seed{ 1'780'833'979 };
+    unsigned fixed_seed{ 1'780'833'980 };
 
     // unsigned seed{ random_seed };
     unsigned seed{ fixed_seed };
@@ -139,7 +139,7 @@ inline void test_staging_seg_vector() {
 
     zeta::core::poly_seq_cntr::Cntr<Elem> seq_cntr_b{
         zeta::core_test::staging_seg_vector_utils::Create<Elem>(
-            7, seq_cntr_b_origin)
+            7, &seq_cntr_b_origin)
     };
 
     size_t max_op_size{ 128 };

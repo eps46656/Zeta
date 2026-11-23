@@ -36,15 +36,18 @@ struct Acceptor {
 
     constexpr Acceptor(Acceptor const&) = default;
 
-    template <seq_endpoint::acceptor::IsAcceptor<Elem> TargetAcceptor>
-    constexpr Acceptor(TargetAcceptor&& target_acceptor);
+    template <seq_endpoint::acceptor::IsAcceptorInstOrRef<Elem>
+                  TargetAcceptorInstOrRef>
+    constexpr Acceptor(TargetAcceptorInstOrRef&& target_acceptor);
 
     constexpr Acceptor& operator=(Acceptor const&) = default;
 
     constexpr void Set(this Acceptor& self, Acceptor const& other_acceptor);
 
-    template <seq_endpoint::acceptor::IsAcceptor<Elem> TargetAcceptor>
-    constexpr void Set(this Acceptor& self, TargetAcceptor&& target_acceptor);
+    template <seq_endpoint::acceptor::IsAcceptorInstOrRef<Elem>
+                  TargetAcceptorInstOrRef>
+    constexpr void Set(this Acceptor& self,
+                       TargetAcceptorInstOrRef&& target_acceptor);
 
     constexpr bool IsEnd(this Acceptor const& self,
                          seq_endpoint::acceptor::Tag);
@@ -82,15 +85,18 @@ struct Provider {
 
     constexpr Provider(Provider const&) = default;
 
-    template <seq_endpoint::provider::IsProvider<Elem> TargetProvider>
-    constexpr Provider(TargetProvider&& target_provider);
+    template <seq_endpoint::provider::IsProviderInstOrRef<Elem>
+                  TargetProviderInstOrRef>
+    constexpr Provider(TargetProviderInstOrRef&& target_provider);
 
     constexpr Provider& operator=(Provider const&) = default;
 
     constexpr void Set(this Provider& self, Provider const& other_provider);
 
-    template <seq_endpoint::provider::IsProvider<Elem> TargetProvider>
-    constexpr void Set(this Provider& self, TargetProvider&& target_provider);
+    template <seq_endpoint::provider::IsProviderInstOrRef<Elem>
+                  TargetProviderInstOrRef>
+    constexpr void Set(this Provider& self,
+                       TargetProviderInstOrRef&& target_provider);
 
     constexpr bool IsEnd(this Provider const& self,
                          seq_endpoint::provider::Tag);

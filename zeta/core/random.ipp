@@ -9,60 +9,45 @@
 
 namespace zeta::core {
 
-template <typename Engine>
-constexpr bool random::IsConstType() {
-    return EngineTraits<Engine>::IsConstType();
+template <random::IsEngine Engine>
+constexpr meta::GetTypeWrapperType<
+    decltype(meta::RemoveReferenceFromType<Engine>::GetElemType(random::Tag{}))>
+    random::GetElemType() {
+    return {};
 }
 
-template <typename Engine>
-constexpr size_t random::GetBitCnt() {
-    return EngineTraits<Engine>::GetBitCnt();
+template <random::IsEngine Engine>
+constexpr size_t random::GetBitsCnt() {
+    return meta::RemoveReferenceFromType<Engine>::GetBitsCnt(Tag{});
 }
 
-template <typename Engine>
-auto random::Fetch(Engine& engine) {
-    constexpr size_t bit_cnt{ (GetBitCnt<Engine>)() };
+template <random::IsEngine Engine>
+constexpr auto random::Fetch(Engine& engine) {
+    constexpr size_t bit_cnt{ (GetBitsCnt<Engine>)() };
 
-    auto ret{ EngineTraits<Engine>::Fetch(engine) };
+    auto ret{ engine.Fetch(Tag{}) };
 
-    using Integral = decltype(ret);
+    using UnsignedIntegral = decltype(ret);
 
-    static_assert(integral::IsIntegralType<Integral>);
+    static_assert(integral::IsUnsignedIntegralType<UnsignedIntegral>);
 
-    static_assert(bit_cnt <= integral::WidthOf<Integral>);
+    static_assert(bit_cnt <= integral::WidthOf<UnsignedIntegral>);
 
-    ZETA_Core_DebugUtils_Diag_PromiseAssert(static_cast<Integral>(0) <= ret);
-
-    if constexpr (bit_cnt < integral::WidthOf<Integral>) {
+    if constexpr (bit_cnt < integral::WidthOf<UnsignedIntegral>) {
         ZETA_Core_DebugUtils_Diag_PromiseAssert(
-            ret < (static_cast<Integral>(1) << bit_cnt));
+            ret < (static_cast<UnsignedIntegral>(1) << bit_cnt));
     }
 
     return ret;
 }
 
-template <typename Engine>
-void random::CheckContract(Engine& engine) {
-    constexpr bool is_const{ (IsConstType<Engine>)() };
-
-    ZETA_Core_Unused([&] { (GetBitCnt<Engine>)(); });
-
-    if constexpr (!is_const) {
-        ZETA_Core_Unused([&] { (Fetch)(engine); });
-    }
-}
-
-template <typename UnsignedIntegral, typename Engine>
-UnsignedIntegral random::GetRandomInt(Engine& engine) {
-    (CheckContract<Engine>)(engine);
-
-    static_assert(!(IsConstType<Engine>)());
-
-    static_assert(integral::IsUnsignedIntegralType<UnsignedIntegral>);
-
+template <random::IsEngine Engine,
+          integral::IsUnsignedIntegralType UnsignedIntegral>
+constexpr UnsignedIntegral random::GetRandomInt(
+    Engine& engine, meta::TypeWrapper<UnsignedIntegral>) {
     UnsignedIntegral ret{ static_cast<UnsignedIntegral>((Fetch)(engine)) };
 
-    constexpr size_t bit_cnt{ (GetBitCnt<Engine>)() };
+    constexpr size_t bit_cnt{ (GetBitsCnt<Engine>)() };
 
     if constexpr (bit_cnt < integral::WidthOf<UnsignedIntegral>) {
         for (size_t k{ integral_math::CeilDiv(
@@ -76,17 +61,14 @@ UnsignedIntegral random::GetRandomInt(Engine& engine) {
     return ret;
 }
 
-template <typename Engine, typename Integral>
-Integral random::GetRandomInt(Engine& engine, Integral min, Integral max) {
-    (CheckContract<Engine>)(engine);
-
-    static_assert(!(IsConstType<Engine>)());
-
+template <random::IsEngine Engine, integral::IsIntegralType Integral>
+constexpr Integral random::GenUniformRandomInt(Engine& engine, Integral min,
+                                               Integral max) {
     static_assert(integral::IsIntegralType<Integral>);
 
     ZETA_Core_DebugUtils_Diag_PromiseAssert(min <= max);
 
-    constexpr size_t bit_cnt{ (GetBitCnt<Engine>)() };
+    constexpr size_t bit_cnt{ (GetBitsCnt<Engine>)() };
 
     constexpr size_t aug_bit_cnt{ 16 };
 

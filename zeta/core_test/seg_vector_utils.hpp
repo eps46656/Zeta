@@ -18,13 +18,11 @@ template <core::meta::IsNonConstObjectType Elem>
 using PolySeqCntr = core::poly_seq_cntr::Cntr<Elem>;
 
 template <core::meta::IsNonConstObjectType Elem>
-using SegVector = core::seg_vector::Cntr<Elem, core::poly_allocator::Allocator,
-                                         core::poly_allocator::Allocator>;
+using SegVector =
+    core::seg_vector::SegVector<Elem, core::poly_allocator::Allocator,
+                                core::poly_allocator::Allocator>;
 
-static_assert(core::seq_cntr::IsSeqCntr<SegVector<int>&>);
-static_assert(core::seq_cntr::IsSeqCntr<SegVector<int> const&>);
-static_assert(core::seq_cntr::IsSeqCntr<SegVector<int>&&>);
-static_assert(core::seq_cntr::IsSeqCntr<SegVector<int> const&&>);
+static_assert(core::seq_cntr::IsSeqCntr<SegVector<int>>);
 
 template <core::meta::IsNonConstObjectType Elem>
 struct Pack {

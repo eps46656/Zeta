@@ -117,13 +117,13 @@ constexpr void basic_bin_tree_node::Node<NodeTplArgList>::Reset(size_t acc_size)
 }
 
 template <NodeTplParamList>
-constexpr bool basic_bin_tree_node::Node<NodeTplArgList>::IsConstType(
+constexpr bool basic_bin_tree_node::Node<NodeTplArgList>::IsConst(
     bin_tree::Tag, meta::TypeWrapper<Node>) {
     return false;
 }
 
 template <NodeTplParamList>
-constexpr bool basic_bin_tree_node::Node<NodeTplArgList>::IsConstType(
+constexpr bool basic_bin_tree_node::Node<NodeTplArgList>::IsConst(
     bin_tree::Tag, meta::TypeWrapper<Node const>) {
     return true;
 }

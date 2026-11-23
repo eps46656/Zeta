@@ -13,659 +13,702 @@ namespace zeta::core {
                     << meta::EnumToUnderlying(capability::Kind::cap_name))) != \
      0)
 
-#pragma push_macro("Elem")
+#pragma push_macro("ElemOf")
 // NOLINTNEXTLINE(cppcoreguidelines-macro-usage)
-#define Elem(CntrType)                                                      \
-    zeta::core::meta::GetTypeWrapperType<                                   \
-        decltype(zeta::core::meta::RemoveConstVolatileReference<CntrType>:: \
-                     GetElemType(zeta::core::assoc_cntr::Tag{},             \
-                                 zeta::core::meta::TypeWrapper<CntrType>{}))>
+#define ElemOf(CntrForm)                                              \
+    zeta::core::meta::GetTypeWrapperType<                             \
+        decltype(zeta::core::meta::RemoveQual<CntrForm>::GetElemType( \
+            zeta::core::assoc_cntr::Tag{}))>
 
-#pragma push_macro("Cursor")
+#pragma push_macro("CursorOf")
 // NOLINTNEXTLINE(cppcoreguidelines-macro-usage)
-#define Cursor(CntrType)                                                    \
-    zeta::core::meta::GetTypeWrapperType<                                   \
-        decltype(zeta::core::meta::RemoveConstVolatileReference<CntrType>:: \
-                     GetCursorType(                                         \
-                         zeta::core::assoc_cntr::Tag{},                     \
-                         zeta::core::meta::TypeWrapper<CntrType>{}))>
-
-constexpr bool assoc_cntr::capability::CheckFlags(
-    Flag static_enabled_capability_flag, Flag static_disabled_capability_flag) {
-    Flag cap_flags[]{ se_cap_flag, sd_cap_flag };
-
-    for (Flag cap_flag : cap_flags) {
-        if ((cap_flag & empty_cap_flag) != empty_cap_flag) { return false; }
-
-        if ((cap_flag | full_capability_flag) != full_capability_flag) {
-            return false;
-        }
-    }
-
-    if ((se_cap_flag & sd_cap_flag) != empty_cap_flag) { return false; }
-
-    return true;
-}
-
-constexpr bool assoc_cntr::capability::CheckFlags(
-    Flag static_enabled_capability_flag, Flag static_disabled_capability_flag,
-    Flag dynamic_enabled_capability_flag,
-    Flag dynamic_disabled_capability_flag) {
-    Flag capability_flags[]{ static_enabled_capability_flag,
-                             static_disabled_capability_flag,
-                             dynamic_enabled_capability_flag,
-                             dynamic_disabled_capability_flag };
-
-    for (Flag capability_flag : capability_flags) {
-        if ((capability_flag & empty_cap_flag) != empty_cap_flag) {
-            return false;
-        }
-        if ((capability_flag | full_cap_flag) != full_cap_flag) {
-            return false;
-        }
-    }
-
-    for (int i{ 0 }; i < 4; ++i) {
-        for (int j{ i + 1 }; j < 4; ++j) {
-            if ((capability_flags[i] & capability_flags[j]) != empty_cap_flag) {
-                return false;
-            }
-        }
-    }
-
-    if ((static_enabled_capability_flag | static_disabled_capability_flag |
-         dynamic_enabled_capability_flag | dynamic_disabled_capability_flag) !=
-        full_cap_flag) {
-        return false;
-    }
-
-    return true;
-}
-
-#pragma push_macro("TestCapability")
-// NOLINTNEXTLINE(cppcoreguidelines-macro-usage)
-#define TestCapability(cap_flag, cap_name)                                     \
-    (((cap_flag) & (static_cast<capability::Flag>(1)                           \
-                    << meta::EnumToUnderlying(capability::Kind::cap_name))) != \
-     0)
+#define CursorOf(CntrForm)                                              \
+    zeta::core::meta::GetTypeWrapperType<                               \
+        decltype(zeta::core::meta::RemoveQual<CntrForm>::GetCursorType( \
+            zeta::core::assoc_cntr::Tag{}))>
 
 #pragma push_macro("CallMethod")
 // NOLINTNEXTLINE(cppcoreguidelines-macro-usage)
-#define CallMethod(cap_name, method_name, ...)                              \
-    if constexpr (!TestCapability((GetStaticEnabledCapabilityFlag<Cntr>)(), \
-                                  cap_name)) {                              \
-        static_assert(!TestCapability(                                      \
-            (GetStaticDisabledCapabilityFlag<Cntr>)(), cap_name));          \
-                                                                            \
-        ZETA_Core_DebugUtils_Diag_PromiseAssert(TestCapability(             \
-            (GetDynamicEnabledCapabilityFlag)(cntr), cap_name));            \
-    }                                                                       \
-                                                                            \
-    return CntrTraits<meta::RemoveReferenceFromType<Cntr>>::method_name(    \
-        __VA_ARGS__);                                                       \
-                                                                            \
+#define CallMethod(cntr_type, cap_name, method_name, ...)                      \
+    (CheckCapabilityFlags)(meta::Forward<cntr_type>(cntr));                    \
+                                                                               \
+    if constexpr (!TestCapability(                                             \
+                      (GetStaticEnabledCapabilityFlag)(meta::TypeWrapper<      \
+                                                       cntr_type>{}),          \
+                      cap_name)) {                                             \
+        static_assert(!TestCapability(                                         \
+            (GetStaticDisabledCapabilityFlag)(meta::TypeWrapper<cntr_type>{}), \
+            cap_name));                                                        \
+                                                                               \
+        ZETA_Core_DebugUtils_Diag_PromiseAssert(TestCapability(                \
+            (GetDynamicEnabledCapabilityFlag)(meta::Forward<cntr_type>(cntr)), \
+            cap_name));                                                        \
+    }                                                                          \
+                                                                               \
+    return meta::Forward<cntr_type>(cntr).method_name(Tag{}, __VA_ARGS__);     \
+                                                                               \
     static_assert(true)
 
-template <typename Cntr>
-constexpr decltype(auto) assoc_cntr::GetReferedInstPtr(Cntr& cntr) {
-    return CntrTraits<meta::RemoveReferenceFromType<Cntr>>::GetReferedInstPtr(
-        cntr);
+template <assoc_cntr::IsAssocCntrForm CntrForm>
+constexpr void assoc_cntr::CheckCapabilityFlags(CntrForm&& cntr) {
+    using CntrQual = CntrForm&&;
+
+    constexpr capability::Flag se_cap_flag{ (
+        GetStaticEnabledCapabilityFlag)(meta::TypeWrapper<CntrQual>{}) };
+
+    constexpr capability::Flag sd_cap_flag{ (
+        GetStaticDisabledCapabilityFlag)(meta::TypeWrapper<CntrQual>{}) };
+
+    capability::Flag de_cap_flag{ (
+        GetDynamicEnabledCapabilityFlag)(static_cast<CntrQual>(cntr)) };
+
+    capability::Flag dd_cap_flag{ (
+        GetDynamicDisabledCapabilityFlag)(static_cast<CntrQual>(cntr)) };
+
+    static_assert(
+        quad_cap_sys::CheckFlags(capability::config, se_cap_flag, sd_cap_flag));
+
+    ZETA_Core_DebugUtils_Diag_PromiseAssert(
+        quad_cap_sys::CheckQuadFlags(capability::config, se_cap_flag,
+                                     sd_cap_flag, de_cap_flag, dd_cap_flag));
 }
 
-template <typename Cntr>
-constexpr decltype(auto) assoc_cntr::GetStaticEnabledCapabilityFlag() {
-    constexpr capability::Flag static_enabled_capability_flag{
-        CntrTraits<meta::RemoveReferenceFromType<Cntr>>::
-            GetStaticEnabledCapabilityFlag()
-    };
-
-    constexpr capability::Flag static_disabled_capability_flag{
-        CntrTraits<meta::RemoveReferenceFromType<Cntr>>::
-            GetStaticDisabledCapabilityFlag()
-    };
-
-    capability::CheckFlags(static_enabled_capability_flag,
-                           static_disabled_capability_flag);
-
-    return static_enabled_capability_flag;
+template <assoc_cntr::IsAssocCntr Cntr>
+constexpr meta::TypeWrapper<ElemOf(Cntr)> assoc_cntr::GetElemType() {
+    return meta::RemoveConstVolatileReference<Cntr>::GetElemType(Tag{});
 }
 
-template <typename Cntr>
-constexpr decltype(auto) assoc_cntr::GetStaticDisabledCapabilityFlag() {
-    constexpr capability::Flag static_enabled_capability_flag{
-        CntrTraits<meta::RemoveReferenceFromType<Cntr>>::
-            GetStaticEnabledCapabilityFlag()
-    };
-
-    constexpr capability::Flag static_disabled_capability_flag{
-        CntrTraits<meta::RemoveReferenceFromType<Cntr>>::
-            GetStaticDisabledCapabilityFlag()
-    };
-
-    capability::CheckFlags(static_enabled_capability_flag,
-                           static_disabled_capability_flag);
-
-    return static_disabled_capability_flag;
+template <assoc_cntr::IsAssocCntr Cntr>
+constexpr meta::TypeWrapper<CursorOf(Cntr)> assoc_cntr::GetCursorType() {
+    return meta::RemoveConstVolatileReference<Cntr>::GetCursorType(Tag{});
 }
 
-template <typename Cntr>
-constexpr decltype(auto) assoc_cntr::GetDynamicEnabledCapabilityFlag(
-    Cntr& cntr) {
-    constexpr capability::Flag static_enabled_capability_flag{
-        CntrTraits<meta::RemoveReferenceFromType<Cntr>>::
-            GetStaticEnabledCapabilityFlag()
-    };
-
-    constexpr capability::Flag static_disabled_capability_flag{
-        CntrTraits<meta::RemoveReferenceFromType<Cntr>>::
-            GetStaticDisabledCapabilityFlag()
-    };
-
-    capability::CheckFlags(static_enabled_capability_flag,
-                           static_disabled_capability_flag);
-
-    capability::Flag dynamic_enabled_capability_flag{
-        CntrTraits<meta::RemoveReferenceFromType<Cntr>>::
-            GetDynamicEnabledCapabilityFlag(cntr)
-    };
-
-    capability::Flag dynamic_disabled_capability_flag{
-        CntrTraits<meta::RemoveReferenceFromType<Cntr>>::
-            GetDynamicDisabledCapabilityFlag(cntr)
-    };
-
-    capability::CheckFlags(
-        static_enabled_capability_flag, static_disabled_capability_flag,
-        dynamic_enabled_capability_flag, dynamic_disabled_capability_flag);
-
-    return dynamic_enabled_capability_flag;
+template <assoc_cntr::IsAssocCntrQual CntrQual>
+constexpr assoc_cntr::capability::Flag
+assoc_cntr::GetStaticEnabledCapabilityFlag(meta::TypeWrapper<CntrQual>) {
+    return meta::RemoveQual<CntrQual>::GetStaticEnabledCapabilityFlag(
+        Tag{}, meta::TypeWrapper<CntrQual>{});
 }
 
-template <typename Cntr>
-constexpr decltype(auto) assoc_cntr::GetDynamicDisabledCapabilityFlag(
-    Cntr& cntr) {
-    constexpr capability::Flag static_enabled_capability_flag{
-        CntrTraits<meta::RemoveReferenceFromType<Cntr>>::
-            GetStaticEnabledCapabilityFlag()
-    };
-
-    constexpr capability::Flag static_disabled_capability_flag{
-        CntrTraits<meta::RemoveReferenceFromType<Cntr>>::
-            GetStaticDisabledCapabilityFlag()
-    };
-
-    capability::CheckFlags(static_enabled_capability_flag,
-                           static_disabled_capability_flag);
-
-    capability::Flag dynamic_enabled_capability_flag{
-        CntrTraits<meta::RemoveReferenceFromType<Cntr>>::
-            GetDynamicEnabledCapabilityFlag(cntr)
-    };
-
-    capability::Flag dynamic_disabled_capability_flag{
-        CntrTraits<meta::RemoveReferenceFromType<Cntr>>::
-            GetDynamicDisabledCapabilityFlag(cntr)
-    };
-
-    capability::CheckFlags(
-        static_enabled_capability_flag, static_disabled_capability_flag,
-        dynamic_enabled_capability_flag, dynamic_disabled_capability_flag);
-
-    return dynamic_enabled_capability_flag;
+template <assoc_cntr::IsAssocCntrQual CntrQual>
+constexpr assoc_cntr::capability::Flag
+assoc_cntr::GetStaticDisabledCapabilityFlag(meta::TypeWrapper<CntrQual>) {
+    return meta::RemoveQual<CntrQual>::GetStaticDisabledCapabilityFlag(
+        Tag{}, meta::TypeWrapper<CntrQual>{});
 }
 
-template <typename Cntr>
-constexpr decltype(auto) assoc_cntr::GetCursorSize(Cntr& cntr) {
-    CallMethod(GetCursorSize, GetCursorSize, cntr);
+template <assoc_cntr::IsAssocCntrForm CntrForm>
+constexpr assoc_cntr::capability::Flag
+assoc_cntr::GetDynamicEnabledCapabilityFlag(CntrForm&& cntr) {
+    return cntr.GetDynamicEnabledCapabilityFlag(Tag{});
 }
 
-template <typename Cntr>
-constexpr decltype(auto) assoc_cntr::GetElemSize(Cntr& cntr) {
-    CallMethod(GetElemSize, GetElemSize, cntr);
+template <assoc_cntr::IsAssocCntrForm CntrForm>
+constexpr assoc_cntr::capability::Flag
+assoc_cntr::GetDynamicDisabledCapabilityFlag(CntrForm&& cntr) {
+    return cntr.GetDynamicDisabledCapabilityFlag(Tag{});
 }
 
-template <typename Cntr>
-constexpr decltype(auto) assoc_cntr::GetElemCnt(Cntr& cntr) {
-    CallMethod(GetElemCnt, GetElemCnt, cntr);
+template <assoc_cntr::IsAssocCntrForm CntrForm>
+constexpr void* assoc_cntr::GetReferedInstPtr(CntrForm&& cntr) {
+    return cntr.GetReferedInstPtr(Tag{});
 }
 
-template <typename Cntr>
-constexpr decltype(auto) assoc_cntr::GetMaxElemCnt(Cntr& cntr) {
-    CallMethod(GetMaxElemCnt, GetMaxElemCnt, cntr);
+template <assoc_cntr::IsAssocCntrForm CntrForm>
+constexpr size_t assoc_cntr::GetElemCnt(CntrForm&& cntr) {
+    CallMethod(CntrForm&&, GetElemCnt, GetElemCnt);
 }
 
-template <typename Cntr>
-constexpr decltype(auto) assoc_cntr::GetLBCursor(Cntr& cntr, void* dst_cursor) {
-    CallMethod(GetLBCursor, GetLBCursor, cntr, dst_cursor);
+template <assoc_cntr::IsAssocCntrForm CntrForm>
+constexpr size_t assoc_cntr::GetMaxElemCnt(CntrForm&& cntr) {
+    CallMethod(CntrForm&&, GetMaxElemCnt, GetMaxElemCnt);
 }
 
-template <typename Cntr>
-constexpr decltype(auto) assoc_cntr::GetRBCursor(Cntr& cntr, void* dst_cursor) {
-    CallMethod(GetRBCursor, GetRBCursor, cntr, dst_cursor);
+template <assoc_cntr::IsAssocCntrForm CntrForm>
+constexpr decltype(auto) assoc_cntr::GetLBCursor(CntrForm&& cntr,
+                                                 CursorOf(CntrForm&&) *
+                                                     dst_cursor) {
+    CallMethod(CntrForm&&, GetLBCursor, GetLBCursor, dst_cursor);
 }
 
-template <typename Cntr>
-constexpr decltype(auto) assoc_cntr::PeekL(Cntr& cntr, bool lazy_copy_elem,
-                                           ElemPtrView* dst_elem_ptr_view,
-                                           void* dst_cursor, void* dst_elem) {
-    CallMethod(PeekL, PeekL, cntr, lazy_copy_elem, dst_elem_ptr_view,
-               dst_cursor, dst_elem);
+template <assoc_cntr::IsAssocCntrForm CntrForm>
+constexpr decltype(auto) assoc_cntr::GetRBCursor(CntrForm&& cntr,
+                                                 CursorOf(CntrForm&&) *
+                                                     dst_cursor) {
+    CallMethod(CntrForm&&, GetRBCursor, GetRBCursor, dst_cursor);
 }
 
-template <typename Cntr>
-constexpr decltype(auto) assoc_cntr::PeekR(Cntr& cntr, bool lazy_copy_elem,
-                                           ElemPtrView* dst_elem_ptr_view,
-                                           void* dst_cursor, void* dst_elem) {
-    CallMethod(PeekR, PeekR, cntr, lazy_copy_elem, dst_elem_ptr_view,
-               dst_cursor, dst_elem);
+template <assoc_cntr::IsAssocCntrForm CntrForm>
+constexpr decltype(auto) assoc_cntr::PeekL(
+    CntrForm&& cntr, CursorOf(CntrForm&&) * dst_cursor,
+    resolving::Packet<ElemOf(CntrForm&&), ElemOf(CntrForm&&)>*
+        resolving_packet) {
+    CallMethod(CntrForm&&, PeekL, PeekL, dst_cursor, resolving_packet);
 }
 
-template <typename Cntr>
-constexpr decltype(auto) assoc_cntr::Derefer(Cntr& cntr, void* pos_cursor,
-                                             bool lazy_copy_elem,
-                                             ElemPtrView* dst_elem_ptr_view,
-                                             void* dst_elem) {
-    CallMethod(Derefer, Derefer, cntr, pos_cursor, lazy_copy_elem,
-               dst_elem_ptr_view, dst_elem);
+template <assoc_cntr::IsAssocCntrForm CntrForm>
+constexpr decltype(auto) assoc_cntr::PeekR(
+    CntrForm&& cntr, CursorOf(CntrForm&&) * dst_cursor,
+    resolving::Packet<ElemOf(CntrForm&&), ElemOf(CntrForm&&)>*
+        resolving_packet) {
+    CallMethod(CntrForm&&, PeekR, PeekR, dst_cursor, resolving_packet);
 }
 
-template <typename Cntr>
-constexpr decltype(auto) assoc_cntr::Find(Cntr& cntr, void const* elem,
-                                          bool lazy_copy_elem,
-                                          ElemPtrView* dst_elem_ptr_view,
-                                          void* dst_cursor, void* dst_elem) {
-    CallMethod(Find, Find, cntr, elem, lazy_copy_elem, dst_elem_ptr_view,
-               dst_cursor, dst_elem);
+template <assoc_cntr::IsAssocCntrForm CntrForm>
+constexpr decltype(auto) assoc_cntr::Derefer(
+    CntrForm&& cntr, CursorOf(CntrForm&&) * pos_cursor,
+    resolving::Packet<ElemOf(CntrForm&&), ElemOf(CntrForm&&)>*
+        resolving_packet_ptr) {
+    CallMethod(CntrForm&&, Derefer, Derefer, pos_cursor, resolving_packet_ptr);
 }
 
-template <typename Cntr, hash::CanHash<void const*> KeyHasher,
-          comparison::CanCompare<void const*, void const*> KeyElemComparator>
+template <assoc_cntr::IsAssocCntrForm CntrForm, typename Key>
 constexpr decltype(auto) assoc_cntr::Find(
-    Cntr& cntr, void const* key, KeyHasher const& key_hasher,
-    KeyElemComparator const& key_elem_cmptr, bool lazy_copy_elem,
-    ElemPtrView* dst_elem_ptr_view, void* dst_cursor, void* dst_elem) {
-    CallMethod(Find, Find, cntr, key, key_hasher, key_elem_cmptr,
-               lazy_copy_elem, dst_elem_ptr_view, dst_cursor, dst_elem);
+    CntrForm&& cntr, Key const& key, CursorOf(CntrForm&&) * dst_cursor,
+    resolving::Packet<ElemOf(CntrForm&&), ElemOf(CntrForm&&)>*
+        resolving_packet_ptr) {
+    CallMethod(CntrForm&&, Find, Find, key, dst_cursor, resolving_packet_ptr);
 }
 
-template <typename Cntr, assoc_cntr::IsWriter provider>
-constexpr decltype(auto) assoc_cntr::Insert(Cntr& cntr, void const* elem,
-                                            provider&& writer,
-                                            void* dst_cursor) {
-    CallMethod(Insert, Insert, cntr, elem, writer, dst_cursor);
+template <assoc_cntr::IsAssocCntrForm CntrForm,
+          seq_endpoint::provider::IsProvider<ElemOf(CntrForm&&)> Provider>
+constexpr decltype(auto) assoc_cntr::Write(CntrForm&& cntr,
+                                           CursorOf(CntrForm) * pos_cursor,
+                                           Provider&& provider,
+                                           CursorOf(CntrForm) * dst_cursor) {
+    CallMethod(CntrForm&&, Insert, Insert, pos_cursor, provider, dst_cursor);
 }
 
-template <typename Cntr, hash::CanHash<void const*> KeyHasher,
-          comparison::CanCompare<void const*, void const*> KeyElemComparator,
-          assoc_cntr::IsWriter provider>
-constexpr decltype(auto) assoc_cntr::Insert(Cntr& cntr, void const* key,
-                                            KeyHasher key_hasher,
-                                            KeyElemComparator key_elem_cmptr,
-                                            provider&& writer,
-                                            void* dst_cursor) {
-    CallMethod(Insert, Insert, cntr, key, key_hasher, key_elem_cmptr, writer,
-               dst_cursor);
+template <assoc_cntr::IsAssocCntrForm CntrForm, typename Key,
+          seq_endpoint::provider::IsProvider<ElemOf(CntrForm&&)> Provider>
+constexpr decltype(auto) assoc_cntr::Insert(
+    CntrForm&& cntr, Key const& key, Provider&& provider,
+    CursorOf(CntrForm) * dst_cursor,
+    resolving::Packet<ElemOf(CntrForm&&), ElemOf(CntrForm&&)>*
+        resolving_packet_ptr) {
+    CallMethod(CntrForm&&, Insert, Insert, key, provider, dst_cursor,
+               resolving_packet_ptr);
 }
 
-template <typename Cntr, assoc_cntr::IsReader acceptor>
-constexpr decltype(auto) assoc_cntr::PopL(Cntr& cntr, size_t cnt,
-                                          Acceptor&& reader) {
-    CallMethod(PopL, PopL, cntr, cnt, reader);
+template <assoc_cntr::IsAssocCntrForm CntrForm,
+          seq_endpoint::acceptor::IsAcceptorInstOrRef<ElemOf(CntrForm)>
+              AcceptorInstOrRef>
+constexpr decltype(auto) assoc_cntr::PopL(CntrForm&& cntr, size_t cnt,
+                                          AcceptorInstOrRef&& acceptor,
+                                          CursorOf(CntrForm) * dst_cursor) {
+    CallMethod(CntrForm&&, PopL, PopL, cnt, acceptor, dst_cursor);
 }
 
-template <typename Cntr, assoc_cntr::IsReader acceptor>
-constexpr decltype(auto) assoc_cntr::PopR(Cntr& cntr, size_t cnt,
-                                          Acceptor&& reader) {
-    CallMethod(PopR, PopR, cntr, cnt, reader);
+template <assoc_cntr::IsAssocCntrForm CntrForm,
+          seq_endpoint::acceptor::IsAcceptorInstOrRef<ElemOf(CntrForm)>
+              AcceptorInstOrRef>
+constexpr decltype(auto) assoc_cntr::PopR(CntrForm&& cntr, size_t cnt,
+                                          AcceptorInstOrRef&& acceptor,
+                                          CursorOf(CntrForm) * dst_cursor) {
+    CallMethod(CntrForm&&, PopR, PopR, cnt, acceptor, dst_cursor);
 }
 
-template <typename Cntr, assoc_cntr::IsReader acceptor>
-constexpr decltype(auto) assoc_cntr::Erase(Cntr& cntr, void* pos_cursor,
-                                           size_t cnt, Acceptor&& reader) {
-    CallMethod(Erase, Erase, cntr, pos_cursor, cnt, reader);
+template <assoc_cntr::IsAssocCntrForm CntrForm,
+          seq_endpoint::acceptor::IsAcceptorInstOrRef<ElemOf(CntrForm)>
+              AcceptorInstOrRef>
+constexpr decltype(auto) assoc_cntr::Erase(CntrForm&& cntr,
+                                           CursorOf(CntrForm) * pos_cursor,
+                                           size_t cnt,
+                                           AcceptorInstOrRef&& acceptor) {
+    CallMethod(CntrForm&&, Erase, Erase, pos_cursor, cnt, acceptor);
 }
 
-template <typename Cntr>
-constexpr decltype(auto) assoc_cntr::EraseAll(Cntr& cntr) {
-    CallMethod(EraseAll, EraseAll, cntr);
+template <assoc_cntr::IsAssocCntrForm CntrForm>
+constexpr decltype(auto) assoc_cntr::EraseAll(CntrForm&& cntr) {
+    CallMethod(CntrForm&&, EraseAll, EraseAll);
 }
 
-template <typename Cntr>
-constexpr decltype(auto) assoc_cntr::CopyCursor(Cntr& cntr, void* src_cursor,
-                                                void* dst_cursor) {
-    CallMethod(CopyCursor, CopyCursor, cntr, src_cursor, dst_cursor);
+template <assoc_cntr::IsAssocCntrForm CntrForm>
+constexpr decltype(auto) assoc_cntr::CopyCursor(CntrForm&& cntr,
+                                                CursorOf(CntrForm) * src_cursor,
+                                                CursorOf(CntrForm) *
+                                                    dst_cursor) {
+    CallMethod(CntrForm&&, CopyCursor, CopyCursor, src_cursor, dst_cursor);
 }
 
-template <typename Cntr>
-constexpr decltype(auto) assoc_cntr::AreEqualCursor(Cntr& cntr, void* cursor_a,
-                                                    void* cursor_b) {
-    CallMethod(AreEqualCursor, AreEqualCursor, cntr, cursor_a, cursor_b);
+template <assoc_cntr::IsAssocCntrForm CntrForm>
+constexpr bool assoc_cntr::AreEqualCursor(CntrForm&& cntr,
+                                          CursorOf(CntrForm) * cursor_a,
+                                          CursorOf(CntrForm) * cursor_b) {
+    CallMethod(CntrForm&&, AreEqualCursor, AreEqualCursor, cursor_a, cursor_b);
 }
 
-template <typename Cntr>
-constexpr decltype(auto) assoc_cntr::CompareCursor(Cntr& cntr, void* cursor_a,
-                                                   void* cursor_b) {
-    CallMethod(CompareCursor, CompareCursor, cntr, cursor_a, cursor_b);
+template <assoc_cntr::IsAssocCntrForm CntrForm>
+constexpr comparison::Ordering assoc_cntr::CompareCursor(
+    CntrForm&& cntr, CursorOf(CntrForm) * cursor_a,
+    CursorOf(CntrForm) * cursor_b) {
+    CallMethod(CntrForm&&, CompareCursor, CompareCursor, cursor_a, cursor_b);
 }
 
-template <typename Cntr>
-constexpr decltype(auto) assoc_cntr::GetCursorDist(Cntr& cntr, void* cursor_a,
-                                                   void* cursor_b) {
-    CallMethod(GetCursorDist, GetCursorDist, cntr, cursor_a, cursor_b);
+template <assoc_cntr::IsAssocCntrForm CntrForm>
+constexpr size_t assoc_cntr::GetCursorDist(CntrForm&& cntr,
+                                           CursorOf(CntrForm) * cursor_a,
+                                           CursorOf(CntrForm) * cursor_b) {
+    CallMethod(CntrForm&&, GetCursorDist, GetCursorDist, cursor_a, cursor_b);
 }
 
-template <typename Cntr>
-constexpr decltype(auto) assoc_cntr::GetCursorIdx(Cntr& cntr, void* cursor) {
-    CallMethod(GetCursorIdx, GetCursorIdx, cntr, cursor);
+template <assoc_cntr::IsAssocCntrForm CntrForm>
+constexpr size_t assoc_cntr::GetCursorIdx(CntrForm&& cntr,
+                                          CursorOf(CntrForm) * cursor) {
+    CallMethod(CntrForm&&, GetCursorIdx, GetCursorIdx, cursor);
 }
 
-template <typename Cntr>
-constexpr decltype(auto) assoc_cntr::CursorStepL(Cntr& cntr, void* cursor) {
-    CallMethod(CursorStepL, CursorStepL, cntr, cursor);
+template <assoc_cntr::IsAssocCntrForm CntrForm>
+constexpr decltype(auto) assoc_cntr::CursorStepL(CntrForm&& cntr,
+                                                 CursorOf(CntrForm) * cursor) {
+    CallMethod(CntrForm&&, CursorStepL, CursorStepL, cursor);
 }
 
-template <typename Cntr>
-constexpr decltype(auto) assoc_cntr::CursorStepR(Cntr& cntr, void* cursor) {
-    CallMethod(CursorStepR, CursorStepR, cntr, cursor);
+template <assoc_cntr::IsAssocCntrForm CntrForm>
+constexpr decltype(auto) assoc_cntr::CursorStepR(CntrForm&& cntr,
+                                                 CursorOf(CntrForm) * cursor) {
+    CallMethod(CntrForm&&, CursorStepR, CursorStepR, cursor);
 }
 
-template <typename Cntr>
-constexpr decltype(auto) assoc_cntr::CursorAdvanceL(Cntr& cntr, void* cursor,
+template <assoc_cntr::IsAssocCntrForm CntrForm>
+constexpr decltype(auto) assoc_cntr::CursorAdvanceL(CntrForm&& cntr,
+                                                    CursorOf(CntrForm) * cursor,
                                                     size_t step) {
-    CallMethod(CursorAdvanceL, CursorAdvanceL, cntr, cursor, step);
+    CallMethod(CntrForm&&, CursorAdvanceL, CursorAdvanceL, cursor, step);
 }
 
-template <typename Cntr>
-constexpr decltype(auto) assoc_cntr::CursorAdvanceR(Cntr& cntr, void* cursor,
+template <assoc_cntr::IsAssocCntrForm CntrForm>
+constexpr decltype(auto) assoc_cntr::CursorAdvanceR(CntrForm&& cntr,
+                                                    CursorOf(CntrForm) * cursor,
                                                     size_t step) {
-    CallMethod(CursorAdvanceR, CursorAdvanceR, cntr, cursor, step);
+    CallMethod(CntrForm&&, CursorAdvanceR, CursorAdvanceR, cursor, step);
 }
 
 #pragma pop_macro("CallMethod")
 
-template <typename Cntr>
-constexpr assoc_cntr::VTable assoc_cntr::BuildVTableBasic() {
-    constexpr capability::Flag static_disabled_capability_flag{
-        GetStaticDisabledCapabilityFlag<Cntr>()
-    };
+namespace assoc_cntr::detail {
+
+template <assoc_cntr::IsAssocCntrQual CntrQual>
+constexpr VTable<ElemOf(CntrQual)> BuildVTable_() {
+#pragma push_macro("cntr_ref")
+#define cntr_ref \
+    static_cast<CntrQual>(*static_cast<meta::RemoveQual<CntrQual>*>(cntr))
+
+#pragma push_macro("LoadRealCursor")
+// NOLINTNEXTLINE(cppcoreguidelines-macro-usage)
+#define LoadRealCursor(cursor_name, allow_null)                          \
+    if constexpr (!allow_null) {                                         \
+        ZETA_Core_DebugUtils_Diag_PromiseAssert(cursor_name != nullptr); \
+    }                                                                    \
+                                                                         \
+    alignas(CursorOf(CntrQual)) unsigned char                            \
+        real_##cursor_name##_storage[sizeof(CursorOf(CntrQual))];        \
+                                                                         \
+    CursorOf(CntrQual) * real_##cursor_name;                             \
+                                                                         \
+    if constexpr (!allow_null) {                                         \
+        real_##cursor_name = reinterpret_cast<CursorOf(CntrQual)*>(      \
+            new (real_##cursor_name##_storage)                           \
+                CursorOf(CntrQual){ meta::Move(*cursor_name) });         \
+    } else if (cursor_name == nullptr) {                                 \
+        real_##cursor_name = nullptr;                                    \
+    } else {                                                             \
+        real_##cursor_name = reinterpret_cast<CursorOf(CntrQual)*>(      \
+            new (real_##cursor_name##_storage)                           \
+                CursorOf(CntrQual){ meta::Move(*cursor_name) });         \
+    }                                                                    \
+    static_assert(true)
+
+#pragma push_macro("StoreRealCursor")
+// NOLINTNEXTLINE(cppcoreguidelines-macro-usage)
+#define StoreRealCursor(cursor_name, allow_null)          \
+    if (!allow_null || cursor_name != nullptr) {          \
+        *cursor_name = meta::Move(*real_##cursor_name);   \
+                                                          \
+        lifecycle::InvokeDestructor(*real_##cursor_name); \
+    }                                                     \
+    static_assert(true)
+
+#pragma push_macro("LoadTwoRealCursor_PosDst")
+// NOLINTNEXTLINE(cppcoreguidelines-macro-usage)
+#define LoadTwoRealCursor_PosDst(cursor_name_a, cursor_name_b)          \
+    ZETA_Core_DebugUtils_Diag_PromiseAssert(cursor_name_a != nullptr);  \
+                                                                        \
+    CursorOf(CntrQual)                                                  \
+        real_##cursor_name_a##_storage{ meta::Move(*cursor_name_a) };   \
+    alignas(CursorOf(CntrQual)) unsigned char                           \
+        real_##cursor_name_b##_storage[sizeof(CursorOf(CntrQual))];     \
+                                                                        \
+    CursorOf(CntrQual) * real_##cursor_name_a;                          \
+    CursorOf(CntrQual) * real_##cursor_name_b;                          \
+                                                                        \
+    real_##cursor_name_a = &real_##cursor_name_a##_storage;             \
+                                                                        \
+    if (cursor_name_b == nullptr) {                                     \
+        real_##cursor_name_b = nullptr;                                 \
+    } else if (cursor_name_a == cursor_name_b) {                        \
+        real_##cursor_name_b = real_##cursor_name_a;                    \
+    } else {                                                            \
+        real_##cursor_name_b = reinterpret_cast<CursorOf(CntrQual)*>(   \
+            new (real_##cursor_name_b##_storage) CursorOf(CntrQual){}); \
+    }                                                                   \
+    static_assert(true)
+
+#pragma push_macro("StoreTwoRealCursor_PosDst")
+// NOLINTNEXTLINE(cppcoreguidelines-macro-usage)
+#define StoreTwoRealCursor_PosDst(cursor_name_a, cursor_name_b)       \
+    if (cursor_name_b != nullptr && cursor_name_a != cursor_name_b) { \
+        *cursor_name_b = meta::Move(*real_##cursor_name_b);           \
+                                                                      \
+        lifecycle::InvokeDestructor(*real_##cursor_name_b);           \
+    }                                                                 \
+                                                                      \
+    *cursor_name_a = meta::Move(*real_##cursor_name_a);               \
+    static_assert(true)
+
+#pragma push_macro("LoadTwoRealCursor_AB")
+// NOLINTNEXTLINE(cppcoreguidelines-macro-usage)
+#define LoadTwoRealCursor_AB(cursor_name_a, cursor_name_b)             \
+    ZETA_Core_DebugUtils_Diag_PromiseAssert(cursor_name_a != nullptr); \
+    ZETA_Core_DebugUtils_Diag_PromiseAssert(cursor_name_b != nullptr); \
+                                                                       \
+    CursorOf(CntrQual)                                                 \
+        real_##cursor_name_a##_storage{ meta::Move(*cursor_name_a) };  \
+    alignas(CursorOf(CntrQual)) unsigned char                          \
+        real_##cursor_name_b##_storage[sizeof(CursorOf(CntrQual))];    \
+                                                                       \
+    CursorOf(CntrQual) * real_##cursor_name_a;                         \
+    CursorOf(CntrQual) * real_##cursor_name_b;                         \
+                                                                       \
+    real_##cursor_name_a = &real_##cursor_name_a##_storage;            \
+                                                                       \
+    if (cursor_name_a == cursor_name_b) {                              \
+        real_##cursor_name_b = real_##cursor_name_a;                   \
+    } else {                                                           \
+        real_##cursor_name_b = reinterpret_cast<CursorOf(CntrQual)*>(  \
+            new (real_##cursor_name_b##_storage)                       \
+                CursorOf(CntrQual){ meta::Move(*cursor_name_b) });     \
+    }                                                                  \
+    static_assert(true)
+
+#pragma push_macro("StoreTwoRealCursor_AB")
+// NOLINTNEXTLINE(cppcoreguidelines-macro-usage)
+#define StoreTwoRealCursor_AB(cursor_name_a, cursor_name_b) \
+    if (cursor_name_a != cursor_name_b) {                   \
+        *cursor_name_b = meta::Move(*real_##cursor_name_b); \
+                                                            \
+        lifecycle::InvokeDestructor(*real_##cursor_name_b); \
+    }                                                       \
+                                                            \
+    *cursor_name_a = meta::Move(*real_##cursor_name_a);     \
+    static_assert(true)
 
 #pragma push_macro("F")
 // NOLINTNEXTLINE(cppcoreguidelines-macro-usage)
-#define F(capability, method)                                         \
-    []() constexpr {                                                  \
-        if constexpr (TestCapability(static_disabled_capability_flag, \
-                                     capability)) {                   \
-            return nullptr;                                           \
-        } else {                                                      \
-            return method;                                            \
-        }                                                             \
+#define F(cap, method)                                    \
+    []() constexpr {                                      \
+        if constexpr (TestCapability(sd_cap_flag, cap)) { \
+            return nullptr;                               \
+        } else {                                          \
+            return method;                                \
+        }                                                 \
     }()
 
-    constexpr VTable table{
-        .get_elem_cnt{ F(  //
-            GetElemCnt,
-            [](void* cntr) {
-                return (GetElemCnt)(*static_cast<Cntr*>(cntr));
-            }) },
+    constexpr capability::Flag sd_cap_flag{ (
+        GetStaticDisabledCapabilityFlag)(meta::TypeWrapper<CntrQual>{}) };
 
-        .get_max_elem_cnt{ F(  //
-            GetMaxElemCnt,
-            [](void* cntr) {
-                return (GetMaxElemCnt)(*static_cast<Cntr*>(cntr));
-            }) },
+    using Elem = ElemOf(CntrQual);
 
-        .get_lb_cursor{ F(  //
-            GetLBCursor,
-            [](void* cntr, void* dst_cursor) {
-                (GetLBCursor)(*static_cast<Cntr*>(cntr), dst_cursor);
-            }) },
+    VTable<Elem> table;
 
-        .get_rb_cursor{ F(  //
-            GetRBCursor,
-            [](void* cntr, void* dst_cursor) {
-                (GetRBCursor)(*static_cast<Cntr*>(cntr), dst_cursor);
-            }) },
+    for (auto& custom_tag : table.custom_tags) { custom_tag = 0; }
 
-        .peek_l{ F(  //
-            PeekL,
-            [](void* cntr, bool lazy_copy_elem,
-               assoc_cntr::ElemPtrView* dst_elem_ptr_view, void* dst_cursor,
-               void* dst_elem) {
-                return (PeekL)(*static_cast<Cntr*>(cntr), lazy_copy_elem,
-                               dst_elem_ptr_view, dst_cursor, dst_elem);
-            }) },
+    table.get_elem_cnt = F(  //
+        GetElemCnt, [](void* cntr) { return (GetElemCnt)(cntr_ref); });
 
-        .peek_r = F(  //
-            PeekR,
-            [](void* cntr, bool lazy_copy_elem,
-               assoc_cntr::ElemPtrView* dst_elem_ptr_view, void* dst_cursor,
-               void* dst_elem) {
-                return (PeekR)(*static_cast<Cntr*>(cntr), lazy_copy_elem,
-                               dst_elem_ptr_view, dst_cursor, dst_elem);
-            }),
+    table.get_max_elem_cnt = F(  //
+        GetMaxElemCnt, [](void* cntr) { return (GetMaxElemCnt)(cntr_ref); });
 
-        .derefer = F(  //
-            Derefer,
-            [](void* cntr, void* pos_cursor, bool lazy_copy_elem,
-               assoc_cntr::ElemPtrView* dst_elem_ptr_view, void* dst_elem) {
-                return (Derefer)(*static_cast<Cntr*>(cntr), pos_cursor,
-                                 lazy_copy_elem, dst_elem_ptr_view, dst_elem);
-            }),
+    table.get_lb_cursor = F(  //
+        GetLBCursor, [](void* cntr, void* dst_cursor) {
+            (GetLBCursor)(cntr_ref, dst_cursor);
+        });
 
-        .find{
-            .with_elem{
-                .fn = F(  //
-                    Find,
-                    [](void* cntr, void const* elem, bool lazy_copy_elem,
-                       ElemPtrView* dst_elem_ptr_view, void* dst_cursor,
-                       void* dst_elem) {
-                        return (Find)(*static_cast<Cntr*>(cntr), elem,
-                                      lazy_copy_elem, dst_elem_ptr_view,
-                                      dst_cursor, dst_elem);
-                    }),
-            },
-            .with_key{
-                .fn = F(  //
-                    Find,
-                    [](void* cntr, void const* key,
-                       hash_ref::Hasher const& key_hasher,
-                       poly_comparison::Comparator const& key_elem_cmptr,
-                       bool lazy_copy_elem, ElemPtrView* dst_elem_ptr_view,
-                       void* dst_cursor, void* dst_elem) {
-                        return (Find)(*static_cast<Cntr*>(cntr), key,
-                                      key_hasher, key_elem_cmptr,
-                                      lazy_copy_elem, dst_elem_ptr_view,
-                                      dst_cursor, dst_elem);
-                    }),
-            },
-        },
+    table.get_rb_cursor = F(  //
+        GetRBCursor, [](void* cntr, void* dst_cursor) {
+            (GetRBCursor)(cntr_ref, dst_cursor);
+        });
 
-        .insert{
-            .with_elem{
-                .empty = F(  //
-                    Insert,
-                    [](void* cntr, void const* elem, EmptyWriter writer,
-                       void* dst_cursor) {
-                        return (Insert)(*static_cast<Cntr*>(cntr), elem, writer,
-                                        dst_cursor);
-                    }),
-                .fn = F(  //
-                    Insert,
-                    [](void* cntr, void const* elem, FnWriter writer,
-                       void* dst_cursor) {
-                        return (Insert)(*static_cast<Cntr*>(cntr), elem, writer,
-                                        dst_cursor);
-                    }),
-            },
-            .with_key{
-                .empty = F(  //
-                    Insert,
-                    [](void* cntr, void const* key,
-                       hash_ref::Hasher const& key_hasher,
-                       poly_comparison::Comparator const& key_elem_cmptr,
-                       EmptyWriter writer, void* dst_cursor) {
-                        return (Insert)(*static_cast<Cntr*>(cntr), key,
-                                        key_hasher, key_elem_cmptr, writer,
-                                        dst_cursor);
-                    }),
-                .fn = F(  //
-                    Insert,
-                    [](void* cntr, void const* key,
-                       hash_ref::Hasher const& key_hasher,
-                       poly_comparison::Comparator const& key_elem_cmptr,
-                       FnWriter writer, void* dst_cursor) {
-                        return (Insert)(*static_cast<Cntr*>(cntr), key,
-                                        key_hasher, key_elem_cmptr, writer,
-                                        dst_cursor);
-                    }),
-            },
-        },
+    table.peek_l = F(  //
+        PeekL, [](void* cntr, assoc_cntr::CursorLimit* dst_cursor,
+                  resolving::Packet<Elem, Elem>* resolving_packet) {
+            LoadRealCursor(dst_cursor, true);
 
-        .pop_l{
-            .empty = F(  //
-                PopL,
-                [](void* cntr, size_t cnt, EmptyReader reader) {
-                    (PopL)(*static_cast<Cntr*>(cntr), cnt, reader);
-                }),
-            .lin_seq = F(  //
-                PopL,
-                [](void* cntr, size_t cnt, LinSeqReader& reader) {
-                    (PopL)(*static_cast<Cntr*>(cntr), cnt, reader);
-                }),
-            .fn = F(  //
-                PopL,
-                [](void* cntr, size_t cnt, FnReader reader) {
-                    (PopL)(*static_cast<Cntr*>(cntr), cnt, reader);
-                }),
-        },
+            (PeekL)(cntr_ref, real_dst_cursor, resolving_packet);
 
-        .pop_r{
-            .empty = F(  //
-                PopR,
-                [](void* cntr, size_t cnt, EmptyReader reader) {
-                    (PopR)(*static_cast<Cntr*>(cntr), cnt, reader);
-                }),
-            .lin_seq = F(  //
-                PopR,
-                [](void* cntr, size_t cnt, LinSeqReader& reader) {
-                    (PopR)(*static_cast<Cntr*>(cntr), cnt, reader);
-                }),
-            .fn = F(  //
-                PopR,
-                [](void* cntr, size_t cnt, FnReader reader) {
-                    (PopR)(*static_cast<Cntr*>(cntr), cnt, reader);
-                }),
-        },
+            StoreRealCursor(dst_cursor, true);
+        });
 
-        .erase{
-            .empty = F(  //
-                Erase,
-                [](void* cntr, void* pos_cursor, size_t cnt,
-                   EmptyReader reader) {
-                    (Erase)(*static_cast<Cntr*>(cntr), pos_cursor, cnt, reader);
-                }),
-            .lin_seq = F(  //
-                Erase,
-                [](void* cntr, void* pos_cursor, size_t cnt,
-                   LinSeqReader& reader) {
-                    (Erase)(*static_cast<Cntr*>(cntr), pos_cursor, cnt, reader);
-                }),
-            .fn = F(  //
-                Erase,
-                [](void* cntr, void* pos_cursor, size_t cnt, FnReader reader) {
-                    (Erase)(*static_cast<Cntr*>(cntr), pos_cursor, cnt, reader);
-                }),
-        },
+    table.peek_r = F(  //
+        PeekR, [](void* cntr, assoc_cntr::CursorLimit* dst_cursor,
+                  resolving::Packet<Elem, Elem>* resolving_packet) {
+            LoadRealCursor(dst_cursor, true);
 
-        .erase_all = F(  //
-            EraseAll,
-            [](void* cntr) { (EraseAll)(*static_cast<Cntr*>(cntr)); }),
+            (PeekR)(cntr_ref, real_dst_cursor, resolving_packet);
 
-        .copy_cursor = F(  //
-            CopyCursor,
-            [](void* cntr, void* src_cursor, void* dst_cursor) {
-                (CopyCursor)(*static_cast<Cntr*>(cntr), src_cursor, dst_cursor);
-            }),
+            StoreRealCursor(dst_cursor, true);
+        });
 
-        .are_equal_cursor = F(  //
-            AreEqualCursor,
-            [](void* cntr, void* cursor_a, void* cursor_b) {
-                return (AreEqualCursor)(*static_cast<Cntr*>(cntr), cursor_a,
-                                        cursor_b);
-            }),
+    table.derefer = F(  //
+        Derefer, [](void* cntr, assoc_cntr::CursorLimit* pos_cursor,
+                    resolving::Packet<Elem, Elem>* resolving_packet) {
+            LoadRealCursor(pos_cursor, false);
 
-        .compare_cursor = F(  //
-            CompareCursor,
-            [](void* cntr, void* cursor_a, void* cursor_b) {
-                return (CompareCursor)(*static_cast<Cntr*>(cntr), cursor_a,
-                                       cursor_b);
-            }),
+            (Derefer)(cntr_ref, real_pos_cursor, resolving_packet);
 
-        .get_cursor_dist = F(  //
-            GetCursorDist,
-            [](void* cntr, void* cursor_a, void* cursor_b) {
-                return (GetCursorDist)(*static_cast<Cntr*>(cntr), cursor_a,
-                                       cursor_b);
-            }),
+            StoreRealCursor(pos_cursor, false);
+        });
 
-        .get_cursor_idx = F(  //
-            GetCursorIdx,
-            [](void* cntr, void* cursor) {
-                return (GetCursorIdx)(*static_cast<Cntr*>(cntr), cursor);
-            }),
+    table.find = F(  //
+        Find,
+        [](void* cntr, WrappedKey const& wrapped_key, CursorLimit* dst_cursor,
+           resolving::Packet<Elem, Elem>* resolving_packet) {
+            LoadRealCursor(dst_cursor, true);
 
-        .cursor_step_l = F(  //
-            CursorStepL,
-            [](void* cntr, void* cursor) {
-                (CursorStepL)(*static_cast<Cntr*>(cntr), cursor);
-            }),
+            bool found{ (Find)(cntr_ref, wrapped_key, real_dst_cursor,
+                               resolving_packet) };
 
-        .cursor_step_r = F(  //
-            CursorStepR,
-            [](void* cntr, void* cursor) {
-                (CursorStepR)(*static_cast<Cntr*>(cntr), cursor);
-            }),
+            StoreRealCursor(dst_cursor, true);
 
-        .cursor_advance_l = F(  //
-            CursorAdvanceL,
-            [](void* cntr, void* cursor, size_t step) {
-                (CursorAdvanceL)(*static_cast<Cntr*>(cntr), cursor, step);
-            }),
+            return found;
+        });
 
-        .cursor_advance_r = F(  //
-            CursorAdvanceR,
-            [](void* cntr, void* cursor, size_t step) {
-                (CursorAdvanceR)(*static_cast<Cntr*>(cntr), cursor, step);
-            }),
-    };
+    table.insert.basic = F(  //
+        Insert,
+        [](void* cntr, WrappedKey const& wrapped_key,
+           seq_endpoint::provider::BasicProvider provider,
+           CursorLimit* dst_cursor,
+           resolving::Packet<Elem, Elem>* resolving_packet) {
+            LoadRealCursor(dst_cursor, true);
+
+            (Insert)(cntr_ref, wrapped_key, provider, real_dst_cursor,
+                     resolving_packet);
+
+            StoreRealCursor(dst_cursor, true);
+        }),
+
+    table.insert.poly = F(  //
+        Insert,
+        [](void* cntr, WrappedKey const& wrapped_key,
+           poly_seq_endpoint::provider::Provider<Elem> provider,
+           CursorLimit* dst_cursor,
+           resolving::Packet<Elem, Elem>* resolving_packet) {
+            LoadRealCursor(dst_cursor, true);
+
+            (Insert)(cntr_ref, wrapped_key, provider, real_dst_cursor,
+                     resolving_packet);
+
+            StoreRealCursor(dst_cursor, true);
+        }),
+
+    table.pop_l.basic = F(  //
+        PopL,
+        [](void* cntr, size_t cnt,
+           seq_endpoint::acceptor::BasicAcceptor acceptor,
+           CursorLimit* dst_cursor) {
+            LoadRealCursor(dst_cursor, true);
+
+            (PopL)(cntr_ref, cnt, acceptor, real_dst_cursor);
+
+            StoreRealCursor(dst_cursor, true);
+        }),
+
+    table.pop_l.poly = F(  //
+        PopL,
+        [](void* cntr, size_t cnt,
+           poly_seq_endpoint::acceptor::Acceptor<Elem> acceptor,
+           CursorLimit* dst_cursor) {
+            LoadRealCursor(dst_cursor, true);
+
+            (PopL)(cntr_ref, cnt, acceptor, real_dst_cursor);
+
+            StoreRealCursor(dst_cursor, true);
+        }),
+
+    table.pop_r.basic = F(  //
+        PopR,
+        [](void* cntr, size_t cnt,
+           seq_endpoint::acceptor::BasicAcceptor acceptor,
+           CursorLimit* dst_cursor) {
+            LoadRealCursor(dst_cursor, true);
+
+            (PopR)(cntr_ref, cnt, acceptor, real_dst_cursor);
+
+            StoreRealCursor(dst_cursor, true);
+        }),
+
+    table.pop_r.poly = F(  //
+        PopR,
+        [](void* cntr, size_t cnt,
+           poly_seq_endpoint::acceptor::Acceptor<Elem> acceptor,
+           CursorLimit* dst_cursor) {
+            LoadRealCursor(dst_cursor, true);
+
+            (PopR)(cntr_ref, cnt, acceptor, real_dst_cursor);
+
+            StoreRealCursor(dst_cursor, true);
+        }),
+
+    table.erase.basic = F(  //
+        Erase,
+        [](void* cntr, CursorLimit* pos_cursor,
+           seq_endpoint::acceptor::BasicAcceptor acceptor) {
+            LoadRealCursor(pos_cursor, false);
+
+            (Erase)(cntr_ref, real_pos_cursor, acceptor);
+
+            StoreRealCursor(pos_cursor, false);
+        }),
+
+    table.erase.poly = F(  //
+        Erase,
+        [](void* cntr, CursorLimit* pos_cursor,
+           poly_seq_endpoint::acceptor::Acceptor<Elem> acceptor) {
+            LoadRealCursor(pos_cursor, false);
+
+            (Erase)(cntr_ref, real_pos_cursor, acceptor);
+
+            StoreRealCursor(pos_cursor, false);
+        }),
+
+    table.erase_all.basic = F(  //
+        EraseAll,
+        [](void* cntr, seq_endpoint::acceptor::BasicAcceptor acceptor) {
+            (EraseAll)(cntr_ref, acceptor);
+        });
+
+    table.erase_all.poly = F(  //
+        EraseAll,
+        [](void* cntr, poly_seq_endpoint::acceptor::Acceptor<Elem> acceptor) {
+            (EraseAll)(cntr_ref, acceptor);
+        });
+
+    table.copy_cursor = F(  //
+        CopyCursor,
+        [](void* cntr, CursorLimit* src_cursor, CursorLimit* dst_cursor) {
+            LoadTwoRealCursor_AB(src_cursor, dst_cursor);
+
+            (CopyCursor)(cntr_ref, real_src_cursor, real_dst_cursor);
+
+            StoreTwoRealCursor_AB(src_cursor, dst_cursor);
+        });
+
+    table.are_equal_cursor = F(  //
+        AreEqualCursor,
+        [](void* cntr, CursorLimit* cursor_a, CursorLimit* cursor_b) {
+            LoadTwoRealCursor_AB(cursor_a, cursor_b);
+
+            bool result{ (AreEqualCursor)(cntr_ref, real_cursor_a,
+                                          real_cursor_b) };
+
+            StoreTwoRealCursor_AB(cursor_a, cursor_b);
+
+            return result;
+        });
+
+    table.compare_cursor = F(  //
+        CompareCursor,
+        [](void* cntr, CursorLimit* cursor_a, CursorLimit* cursor_b) {
+            LoadTwoRealCursor_AB(cursor_a, cursor_b);
+
+            comparison::Ordering result{ (
+                CompareCursor)(cntr_ref, real_cursor_a, real_cursor_b) };
+
+            StoreTwoRealCursor_AB(cursor_a, cursor_b);
+
+            return result;
+        });
+
+    table.get_cursor_dist = F(  //
+        GetCursorDist,
+        [](void* cntr, CursorLimit* cursor_a, CursorLimit* cursor_b) {
+            LoadTwoRealCursor_AB(cursor_a, cursor_b);
+
+            size_t result{ (GetCursorDist)(cntr_ref, real_cursor_a,
+                                           real_cursor_b) };
+
+            StoreTwoRealCursor_AB(cursor_a, cursor_b);
+
+            return result;
+        });
+
+    table.get_cursor_idx = F(  //
+        GetCursorIdx, [](void* cntr, CursorLimit* cursor) {
+            LoadRealCursor(cursor, false);
+
+            size_t result{ (GetCursorIdx)(cntr_ref, real_cursor) };
+
+            StoreRealCursor(cursor, false);
+
+            return result;
+        });
+
+    table.cursor_step_l = F(  //
+        CursorStepL, [](void* cntr, CursorLimit* cursor) {
+            LoadRealCursor(cursor, false);
+
+            (CursorStepL)(cntr_ref, real_cursor);
+
+            StoreRealCursor(cursor, false);
+        });
+
+    table.cursor_step_r = F(  //
+        CursorStepR, [](void* cntr, CursorLimit* cursor) {
+            LoadRealCursor(cursor, false);
+
+            (CursorStepR)(cntr_ref, real_cursor);
+
+            StoreRealCursor(cursor, false);
+        });
+
+    table.cursor_advance_l = F(  //
+        CursorAdvanceL, [](void* cntr, CursorLimit* cursor, size_t step) {
+            LoadRealCursor(cursor, false);
+
+            (CursorAdvanceL)(cntr_ref, real_cursor, step);
+
+            StoreRealCursor(cursor, false);
+        });
+
+    table.cursor_advance_r = F(  //
+        CursorAdvanceR, [](void* cntr, CursorLimit* cursor, size_t step) {
+            LoadRealCursor(cursor, false);
+
+            (CursorAdvanceR)(cntr_ref, real_cursor, step);
+
+            StoreRealCursor(cursor, false);
+        });
 
 #pragma pop_macro("F")
+#pragma pop_macro("StoreTwoRealCursor_AB")
+#pragma pop_macro("LoadTwoRealCursor_AB")
+#pragma pop_macro("StoreTwoRealCursor_PosDst")
+#pragma pop_macro("LoadTwoRealCursor_PosDst")
+#pragma pop_macro("StoreRealCursor")
+#pragma pop_macro("LoadRealCursor")
+#pragma pop_macro("cntr_ref")
 
     return table;
 }
 
-template <typename Cntr, typename En>
-constexpr assoc_cntr::VTable assoc_cntr::BuildVTableImpl<Cntr, En>::Call() {
-    return (BuildVTableBasic<Cntr>)();
-}
-
-template <typename Cntr>
-constexpr assoc_cntr::VTable assoc_cntr::BuildVTable() {
-    return BuildVTableImpl<Cntr>::Call();
-};
-
-namespace assoc_cntr::detail {
-
-template <typename Cntr>
-struct VTableHolder_ {
-    static constexpr assoc_cntr::VTable vtable{ (BuildVTable<Cntr>)() };
-};
+template <IsAssocCntr Cntr>
+inline constexpr VTable<ElemOf(Cntr)> vtable_{ (BuildVTable_<Cntr>)() };
 
 }  // namespace assoc_cntr::detail
 
-template <typename Cntr>
-constexpr assoc_cntr::VTable const& assoc_cntr::GetVTable() {
-    return detail::VTableHolder_<Cntr>::vtable;
+template <assoc_cntr::IsAssocCntrQual CntrQual>
+constexpr assoc_cntr::VTable<ElemOf(CntrQual)> const& assoc_cntr::GetVTable() {
+    return detail::vtable_<CntrQual>;
 }
 
 #pragma pop_macro("TestCapability")

@@ -1,7 +1,3 @@
-#if ZETA_Core_Editor
-#define EnStaging 1
-#endif
-
 #if !defined(EnStaging)
 #error "EnStaging is not defined."
 #endif
@@ -140,9 +136,9 @@ struct CntrWork_ {
 #if EnStaging
     using Origin = Origin_;
 
-    using OriginCursor =
-        meta::GetTypeWrapperType<decltype(seq_cntr::GetCursorType(
-            meta::TypeWrapper<Origin_&>{}))>;
+    using OriginCursor = meta::GetTypeWrapperType<
+        decltype(seq_cntr::GetCursorType<
+                 meta::RemoveConstReference<Origin>>())>;
 #endif
 
     using SegAllocator  = SegAllocator_;
@@ -178,7 +174,7 @@ constexpr auto MakeCntrWork_(Cntr<CntrTplArgList> const& self) {
 
     return CntrWork_<Elem,
 #if EnStaging
-                     decltype(origin),
+                     meta::RemoveQual<decltype(origin)>,
 #endif
                      meta::RemoveConstReference<decltype(seg_alctr)>&,
                      meta::RemoveConstReference<decltype(data_alctr)>&>{
@@ -461,12 +457,12 @@ constexpr void MaterializeRefSeg_(
 }
 
 template <CntrWorkTplParamList,
-          seq_endpoint::acceptor::IsAcceptor<Elem> Acceptor,
-          seq_endpoint::provider::IsProvider<Elem> Provider>
+          seq_endpoint::acceptor::IsAcceptorInstOrRef<Elem> AcceptorInstOrRef,
+          seq_endpoint::provider::IsProviderInstOrRef<Elem> ProviderInstOrRef>
 constexpr void AugMaterializeRefSeg_(
     CntrWork_<CntrWorkTplArgList> const& self_work, SegWork_<Elem>& seg_work,
-    size_t l_cnt, size_t ins_cnt, size_t r_cnt, Acceptor&& acceptor,
-    Provider&& provider) {
+    size_t l_cnt, size_t ins_cnt, size_t r_cnt, AcceptorInstOrRef&& acceptor,
+    ProviderInstOrRef&& provider) {
 #if EnStaging
     using OriginCursor = typename CntrWork_<CntrWorkTplArgList>::OriginCursor;
 #endif
@@ -695,12 +691,12 @@ constexpr void SegShoveR_(CntrWork_<CntrWorkTplArgList> const& self_work,
 }
 
 template <CntrWorkTplParamList,
-          seq_endpoint::provider::IsProvider<Elem> Provider>
+          seq_endpoint::provider::IsProviderInstOrRef<Elem> ProviderInstOrRef>
 constexpr void SegInsertShoveL_(CntrWork_<CntrWorkTplArgList> const& self_work,
                                 SegWork_<Elem>& l_seg_work,
                                 SegWork_<Elem>& r_seg_work, size_t rl_cnt,
                                 size_t ins_cnt, size_t shove_cnt,
-                                Provider&& provider) {
+                                ProviderInstOrRef&& provider) {
     (CheckCntrSegWorkMatched_)(self_work, l_seg_work);
     (CheckCntrSegWorkMatched_)(self_work, r_seg_work);
 
@@ -838,12 +834,12 @@ constexpr void SegInsertShoveL_(CntrWork_<CntrWorkTplArgList> const& self_work,
 }
 
 template <CntrWorkTplParamList,
-          seq_endpoint::provider::IsProvider<Elem> Provider>
+          seq_endpoint::provider::IsProviderInstOrRef<Elem> ProviderInstOrRef>
 constexpr void SegInsertShoveR_(CntrWork_<CntrWorkTplArgList> const& self_work,
                                 SegWork_<Elem>& l_seg_work,
                                 SegWork_<Elem>& r_seg_work, size_t lr_cnt,
                                 size_t ins_cnt, size_t shove_cnt,
-                                Provider&& provider) {
+                                ProviderInstOrRef&& provider) {
     (CheckCntrSegWorkMatched_)(self_work, l_seg_work);
     (CheckCntrSegWorkMatched_)(self_work, r_seg_work);
 
@@ -991,12 +987,12 @@ constexpr void SegInsertShoveR_(CntrWork_<CntrWorkTplArgList> const& self_work,
 }
 
 template <CntrWorkTplParamList,
-          seq_endpoint::acceptor::IsAcceptor<Elem> Acceptor>
+          seq_endpoint::acceptor::IsAcceptorInstOrRef<Elem> AcceptorInstOrRef>
 constexpr void SegEraseShoveL_(CntrWork_<CntrWorkTplArgList> const& self_work,
                                SegWork_<Elem>& l_seg_work,
                                SegWork_<Elem>& r_seg_work, size_t rl_cnt,
                                size_t ers_cnt, size_t shove_cnt,
-                               Acceptor&& acceptor) {
+                               AcceptorInstOrRef&& acceptor) {
     (CheckCntrSegWorkMatched_)(self_work, l_seg_work);
     (CheckCntrSegWorkMatched_)(self_work, r_seg_work);
 
@@ -1073,12 +1069,12 @@ constexpr void SegEraseShoveL_(CntrWork_<CntrWorkTplArgList> const& self_work,
 }
 
 template <CntrWorkTplParamList,
-          seq_endpoint::acceptor::IsAcceptor<Elem> Acceptor>
+          seq_endpoint::acceptor::IsAcceptorInstOrRef<Elem> AcceptorInstOrRef>
 constexpr void SegEraseShoveR_(CntrWork_<CntrWorkTplArgList> const& self_work,
                                SegWork_<Elem>& l_seg_work,
                                SegWork_<Elem>& r_seg_work, size_t lr_cnt,
                                size_t ers_cnt, size_t shove_cnt,
-                               Acceptor&& acceptor) {
+                               AcceptorInstOrRef&& acceptor) {
     (CheckCntrSegWorkMatched_)(self_work, l_seg_work);
     (CheckCntrSegWorkMatched_)(self_work, r_seg_work);
 
@@ -1421,11 +1417,11 @@ enum struct ReadWriteOp_ : unsigned char {
 
 template <lifecycle::StorageSemantics cntr_semantics, CntrTplParamList,
           ReadWriteOp_ op,
-          typename Endpoint>
+          typename EndpointForm>
 constexpr void ReadWrite_  // NOLINT(misc-use-internal-linkage)
     (lifecycle::StorageView<cntr_semantics, Cntr<CntrTplArgList>> self_view,
      meta::ValueWrapper<ReadWriteOp_, op>, Cursor* pos_cursor, size_t cnt,
-     Endpoint&& endpoint, Cursor* dst_cursor)
+     EndpointForm&& endpoint, Cursor* dst_cursor)
     requires requires {
         requires(cntr_semantics == lifecycle::StorageSemantics::LeftObj ||
                  cntr_semantics == lifecycle::StorageSemantics::ConstLeftObj ||
@@ -1436,13 +1432,13 @@ constexpr void ReadWrite_  // NOLINT(misc-use-internal-linkage)
 
         requires meta::Implies(
             op == ReadWriteOp_::Write,
-            seq_endpoint::provider::IsProviderLike<
-                Endpoint, typename Cntr<CntrTplArgList>::Elem>);
+            seq_endpoint::provider::IsProviderInstOrRef<
+                EndpointForm, typename Cntr<CntrTplArgList>::Elem>);
 
         requires meta::Implies(
             op == ReadWriteOp_::ReadWrite,
-            seq_endpoint::acceptor::IsAcceptorLike<
-                Endpoint, typename Cntr<CntrTplArgList>::Elem>);
+            seq_endpoint::acceptor::IsAcceptorInstOrRef<
+                EndpointForm, typename Cntr<CntrTplArgList>::Elem>);
     }
 {
 #if EnStaging
@@ -1450,24 +1446,9 @@ constexpr void ReadWrite_  // NOLINT(misc-use-internal-linkage)
     using OriginCursor = typename Cntr<CntrTplArgList>::OriginCursor;
 #endif
 
-    using OpCircularArrayRef = meta::GetTypeWrapperType<decltype([]() {
-        if constexpr (cntr_semantics == lifecycle::StorageSemantics::LeftObj) {
-            return meta::TypeWrapper<circular_array::Cntr<Elem>&>{};
-        } else if constexpr (cntr_semantics ==
-                             lifecycle::StorageSemantics::ConstLeftObj) {
-            return meta::TypeWrapper<circular_array::Cntr<Elem> const&>{};
-        } else if constexpr (cntr_semantics ==
-                             lifecycle::StorageSemantics::RightObj) {
-            return meta::TypeWrapper<circular_array::Cntr<Elem>&&>{};
-        } else if constexpr (cntr_semantics ==
-                             lifecycle::StorageSemantics::ConstRightObj) {
-            return meta::TypeWrapper<circular_array::Cntr<Elem> const&&>{};
-        } else {
-            static_assert(false);
-        }
-    }())>;
-
-    static_assert(op == ReadWriteOp_::Write || op == ReadWriteOp_::ReadWrite);
+    using OpCircularArrayRef =
+        lifecycle::ImposeStorageSemanticsToObject<cntr_semantics,
+                                                  circular_array::Cntr<Elem>>;
 
     auto&& self{ self_view.GetRef() };
 
@@ -1876,10 +1857,11 @@ constexpr void RefOrigin_  // NOLINT(misc-use-internal-linkage)
 
 #endif
 
-template <CntrTplParamList, seq_endpoint::acceptor::IsAcceptor<
+template <CntrTplParamList, seq_endpoint::acceptor::IsAcceptorInstOrRef<
                                 typename Namespace::Cntr<CntrTplArgList>::Elem>
-                                Acceptor>
-constexpr void EraseAll_(Cntr<CntrTplArgList>& self, Acceptor&& acceptor) {
+                                AcceptorInstOrRef>
+constexpr void EraseAll_(Cntr<CntrTplArgList>& self,
+                         AcceptorInstOrRef&& acceptor) {
 #if EnStaging
     using Elem         = typename Cntr<CntrTplArgList>::Elem;
     using OriginCursor = typename Cntr<CntrTplArgList>::OriginCursor;
@@ -1950,7 +1932,6 @@ constexpr void EraseAll_(Cntr<CntrTplArgList>& self, Acceptor&& acceptor) {
         } else
 #endif
         {
-
             ca.data     = static_cast<Elem*>(seg->dat.data);
             ca.elem_cnt = seg->dat.elem_cnt;
             ca.rot      = seg->dat.rot;
@@ -2129,14 +2110,14 @@ constexpr Namespace::Cursor::operator seq_cntr::CursorLimit(
     this Cursor const& self) {
     seq_cntr::CursorLimit ret;
 
-    utils::MemCopy(&ret, &self, sizeof(Cursor));
+    mem_ops::MemCopy(&ret, &self, sizeof(Cursor));
 
     return ret;
 }
 
 constexpr Namespace::Cursor& Namespace::Cursor::operator=(
     seq_cntr::CursorLimit const& src_cursor) {
-    utils::MemCopy(this, &src_cursor, sizeof(Cursor));
+    mem_ops::MemCopy(this, &src_cursor, sizeof(Cursor));
     return *this;
 }
 
@@ -2266,6 +2247,18 @@ constexpr Namespace::Cntr<CntrTplArgList>::~Cntr() {
 }
 
 template <CntrTplParamList>
+constexpr meta::TypeWrapper<Namespace::Cursor>
+Namespace::Cntr<CntrTplArgList>::GetCursorType(seq_cntr::Tag) {
+    return {};
+}
+
+template <CntrTplParamList>
+constexpr meta::TypeWrapper<typename Namespace::Cntr<CntrTplArgList>::Elem>
+Namespace::Cntr<CntrTplArgList>::GetElemType(seq_cntr::Tag) {
+    return {};
+}
+
+template <CntrTplParamList>
 template <meta::IsAnySame<Namespace::Cntr<CntrTplArgList>&,
                           Namespace::Cntr<CntrTplArgList>&&>
               TargetCntr>
@@ -2365,28 +2358,6 @@ constexpr void* Namespace::Cntr<CntrTplArgList>::GetReferedInstPtr(
     detail::CheckCntr_(self);
 
     return const_cast<void*>(static_cast<void const*>(&self));
-}
-
-template <CntrTplParamList>
-template <meta::IsAnySame<
-    Namespace::Cntr<CntrTplArgList>&, Namespace::Cntr<CntrTplArgList> const&,
-    Namespace::Cntr<CntrTplArgList>&&, Namespace::Cntr<CntrTplArgList> const&&>
-              TargetCntr>
-constexpr meta::TypeWrapper<Namespace::Cursor>
-Namespace::Cntr<CntrTplArgList>::GetCursorType(seq_cntr::Tag,
-                                               meta::TypeWrapper<TargetCntr>) {
-    return {};
-}
-
-template <CntrTplParamList>
-template <meta::IsAnySame<
-    Namespace::Cntr<CntrTplArgList>&, Namespace::Cntr<CntrTplArgList> const&,
-    Namespace::Cntr<CntrTplArgList>&&, Namespace::Cntr<CntrTplArgList> const&&>
-              TargetCntr>
-constexpr meta::TypeWrapper<typename Namespace::Cntr<CntrTplArgList>::Elem>
-Namespace::Cntr<CntrTplArgList>::GetElemType(seq_cntr::Tag,
-                                             meta::TypeWrapper<TargetCntr>) {
-    return {};
 }
 
 template <CntrTplParamList>
@@ -2847,7 +2818,6 @@ constexpr void Namespace::Cntr<CntrTplArgList>::Derefer(
         if (detail::GetNColor_(n) == ref_color) {
             seq_cntr::Refer(self_work.origin, seg->ref.beg + seg_idx, nullptr,
                             &ref_resolving_packet);
-
         } else
 #endif
         {
@@ -2879,12 +2849,12 @@ constexpr void Namespace::Cntr<CntrTplArgList>::Derefer(
 }
 
 template <CntrTplParamList>
-template <seq_endpoint::acceptor::IsAcceptor<
+template <seq_endpoint::acceptor::IsAcceptorInstOrRef<
     typename Namespace::Cntr<CntrTplArgList>::Elem>
-              Acceptor>
+              AcceptorInstOrRef>
 constexpr void Namespace::Cntr<CntrTplArgList>::Read(
     this auto&& self, seq_cntr::Tag, Cursor const* pos_cursor, size_t cnt,
-    Acceptor&& acceptor, Cursor* dst_cursor) {
+    AcceptorInstOrRef&& acceptor, Cursor* dst_cursor) {
     detail::CheckCursor_(self, pos_cursor);
 
     ZETA_Core_DebugUtils_Diag_PromiseAssert(seq_cntr::op_check::CanDerefer(
@@ -3006,12 +2976,13 @@ constexpr void Namespace::Cntr<CntrTplArgList>::Read(
 }
 
 template <CntrTplParamList>
-template <seq_endpoint::provider::IsProvider<
+template <seq_endpoint::provider::IsProviderInstOrRef<
     typename Namespace::Cntr<CntrTplArgList>::Elem>
-              Provider>
+              ProviderInstOrRef>
 constexpr void Namespace::Cntr<CntrTplArgList>::Write(
-    this meta::IsNonConstWithoutReference auto&& self, seq_cntr::Tag,
-    Cursor* pos_cursor, size_t cnt, Provider&& provider, Cursor* dst_cursor) {
+    this meta::IsNonConstTypeWithoutReference auto&& self, seq_cntr::Tag,
+    Cursor* pos_cursor, size_t cnt, ProviderInstOrRef&& provider,
+    Cursor* dst_cursor) {
     detail::ReadWrite_(
         lifecycle::MakeStorageView(meta::Forward<decltype(self)>(self)),
         meta::AutoValueWrapper<detail::ReadWriteOp_::Write>{}, pos_cursor, cnt,
@@ -3019,12 +2990,13 @@ constexpr void Namespace::Cntr<CntrTplArgList>::Write(
 }
 
 template <CntrTplParamList>
-template <seq_endpoint::acceptor::IsAcceptor<
+template <seq_endpoint::acceptor::IsAcceptorInstOrRef<
     typename Namespace::Cntr<CntrTplArgList>::Elem>
-              Acceptor>
+              AcceptorInstOrRef>
 constexpr void Namespace::Cntr<CntrTplArgList>::ReadWrite(
-    this meta::IsNonConstWithoutReference auto&& self, seq_cntr::Tag,
-    Cursor* pos_cursor, size_t cnt, Acceptor&& acceptor, Cursor* dst_cursor) {
+    this meta::IsNonConstTypeWithoutReference auto&& self, seq_cntr::Tag,
+    Cursor* pos_cursor, size_t cnt, AcceptorInstOrRef&& acceptor,
+    Cursor* dst_cursor) {
     detail::ReadWrite_(
         lifecycle::MakeStorageView(meta::Forward<decltype(self)>(self)),
         meta::AutoValueWrapper<detail::ReadWriteOp_::ReadWrite>{}, pos_cursor,
@@ -3032,12 +3004,12 @@ constexpr void Namespace::Cntr<CntrTplArgList>::ReadWrite(
 }
 
 template <CntrTplParamList>
-template <seq_endpoint::provider::IsProvider<
+template <seq_endpoint::provider::IsProviderInstOrRef<
     typename Namespace::Cntr<CntrTplArgList>::Elem>
-              Provider>
+              ProviderInstOrRef>
 constexpr void Namespace::Cntr<CntrTplArgList>::PushL(
-    this meta::IsNonConstWithoutReference auto&& self, seq_cntr::Tag,
-    size_t cnt, Provider&& provider, Cursor* dst_beg_cursor,
+    this meta::IsNonConstTypeWithoutReference auto&& self, seq_cntr::Tag,
+    size_t cnt, ProviderInstOrRef&& provider, Cursor* dst_beg_cursor,
     Cursor* dst_end_cursor) {
     detail::CheckCntr_(self);
 
@@ -3050,12 +3022,12 @@ constexpr void Namespace::Cntr<CntrTplArgList>::PushL(
 }
 
 template <CntrTplParamList>
-template <seq_endpoint::provider::IsProvider<
+template <seq_endpoint::provider::IsProviderInstOrRef<
     typename Namespace::Cntr<CntrTplArgList>::Elem>
-              Provider>
+              ProviderInstOrRef>
 constexpr void Namespace::Cntr<CntrTplArgList>::PushR(
-    this meta::IsNonConstWithoutReference auto&& self, seq_cntr::Tag,
-    size_t cnt, Provider&& provider, Cursor* dst_beg_cursor,
+    this meta::IsNonConstTypeWithoutReference auto&& self, seq_cntr::Tag,
+    size_t cnt, ProviderInstOrRef&& provider, Cursor* dst_beg_cursor,
     Cursor* dst_end_cursor) {
     detail::CheckCntr_(self);
 
@@ -3068,12 +3040,13 @@ constexpr void Namespace::Cntr<CntrTplArgList>::PushR(
 }
 
 template <CntrTplParamList>
-template <seq_endpoint::provider::IsProvider<
+template <seq_endpoint::provider::IsProviderInstOrRef<
     typename Namespace::Cntr<CntrTplArgList>::Elem>
-              Provider>
+              ProviderInstOrRef>
 constexpr void Namespace::Cntr<CntrTplArgList>::Insert(
-    this meta::IsNonConstWithoutReference auto&& self, seq_cntr::Tag,
-    Cursor* pos_cursor, size_t cnt, Provider&& provider, Cursor* dst_cursor) {
+    this meta::IsNonConstTypeWithoutReference auto&& self, seq_cntr::Tag,
+    Cursor* pos_cursor, size_t cnt, ProviderInstOrRef&& provider,
+    Cursor* dst_cursor) {
     detail::CheckCursor_(self, pos_cursor);
 
     auto const self_work{ detail::MakeCntrWork_(self) };
@@ -3875,12 +3848,12 @@ INSERT_BETWEEN_L_R:;
 }
 
 template <CntrTplParamList>
-template <seq_endpoint::acceptor::IsAcceptor<
+template <seq_endpoint::acceptor::IsAcceptorInstOrRef<
     typename Namespace::Cntr<CntrTplArgList>::Elem>
-              Acceptor>
+              AcceptorInstOrRef>
 constexpr void Namespace::Cntr<CntrTplArgList>::PopL(
-    this meta::IsNonConstWithoutReference auto&& self, seq_cntr::Tag,
-    size_t cnt, Acceptor&& acceptor, Cursor* dst_cursor) {
+    this meta::IsNonConstTypeWithoutReference auto&& self, seq_cntr::Tag,
+    size_t cnt, AcceptorInstOrRef&& acceptor, Cursor* dst_cursor) {
     size_t elem_cnt{ sizeof(Elem) };
 
     ZETA_Core_DebugUtils_Diag_PromiseAssert(
@@ -3895,12 +3868,12 @@ constexpr void Namespace::Cntr<CntrTplArgList>::PopL(
 }
 
 template <CntrTplParamList>
-template <seq_endpoint::acceptor::IsAcceptor<
+template <seq_endpoint::acceptor::IsAcceptorInstOrRef<
     typename Namespace::Cntr<CntrTplArgList>::Elem>
-              Acceptor>
+              AcceptorInstOrRef>
 constexpr void Namespace::Cntr<CntrTplArgList>::PopR(
-    this meta::IsNonConstWithoutReference auto&& self, seq_cntr::Tag,
-    size_t cnt, Acceptor&& acceptor, Cursor* dst_cursor) {
+    this meta::IsNonConstTypeWithoutReference auto&& self, seq_cntr::Tag,
+    size_t cnt, AcceptorInstOrRef&& acceptor, Cursor* dst_cursor) {
     size_t elem_cnt{ self.GetElemCnt(seq_cntr::Tag{}) };
 
     ZETA_Core_DebugUtils_Diag_PromiseAssert(
@@ -3915,12 +3888,12 @@ constexpr void Namespace::Cntr<CntrTplArgList>::PopR(
 }
 
 template <CntrTplParamList>
-template <seq_endpoint::acceptor::IsAcceptor<
+template <seq_endpoint::acceptor::IsAcceptorInstOrRef<
     typename Namespace::Cntr<CntrTplArgList>::Elem>
-              Acceptor>
+              AcceptorInstOrRef>
 constexpr void Namespace::Cntr<CntrTplArgList>::Erase(
-    this meta::IsNonConstWithoutReference auto&& self, seq_cntr::Tag,
-    Cursor* pos_cursor, size_t cnt, Acceptor&& acceptor) {
+    this meta::IsNonConstTypeWithoutReference auto&& self, seq_cntr::Tag,
+    Cursor* pos_cursor, size_t cnt, AcceptorInstOrRef&& acceptor) {
     detail::CheckCursor_(self, pos_cursor);
 
     if (cnt == 0) { return; }
@@ -4606,12 +4579,12 @@ constexpr void Namespace::Cntr<CntrTplArgList>::Erase(
 }
 
 template <CntrTplParamList>
-template <seq_endpoint::acceptor::IsAcceptor<
+template <seq_endpoint::acceptor::IsAcceptorInstOrRef<
     typename Namespace::Cntr<CntrTplArgList>::Elem>
-              Acceptor>
+              AcceptorInstOrRef>
 constexpr void Namespace::Cntr<CntrTplArgList>::EraseAll(
-    this meta::IsNonConstWithoutReference auto&& self, seq_cntr::Tag,
-    Acceptor&& acceptor) {
+    this meta::IsNonConstTypeWithoutReference auto&& self, seq_cntr::Tag,
+    AcceptorInstOrRef&& acceptor) {
     detail::CheckCntr_(self);
 
     detail::EraseAll_(self, acceptor);

@@ -70,7 +70,7 @@ struct Provider_ {
                 provider.is_end = true;
             }
 
-            utils::MemCopy(dst, &canon_value, transfer_elem_size);
+            mem_ops::MemCopy(dst, &canon_value, transfer_elem_size);
 
             dst = static_cast<unsigned char*>(dst) + dst_elem_stride;
         }
@@ -125,7 +125,7 @@ struct Acceptor_ {
 
                 if (cur_transfer_cnt == 0) { return transfer_cnt; }
             } else {
-                utils::MemCopy(&acceptor.buffer, src, transfer_elem_size);
+                utils::mem_ops(&acceptor.buffer, src, transfer_elem_size);
                 acceptor.buffer_has_value = true;
 
                 src = static_cast<unsigned char const*>(src) + src_elem_stride;

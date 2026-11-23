@@ -4,8 +4,11 @@
 
 namespace zeta::core {
 
+constexpr poly_comparison::Comparator::Comparator()
+    : target_cmptr{ nullptr }, vtable{ nullptr } {}
+
 template <typename InnerComparator, typename A, typename B>
-    requires comparison::CanCompare<InnerComparator, A, B>
+    requires comparison::IsComparator<InnerComparator, A, B>
 constexpr poly_comparison::Comparator::Comparator(InnerComparator const& cmptr,
                                                   meta::TypeWrapper<A>,
                                                   meta::TypeWrapper<B>) {
@@ -18,34 +21,47 @@ constexpr void poly_comparison::Comparator::Set(this Comparator& self,
 }
 
 template <typename InnerComparator, typename A, typename B>
-    requires comparison::CanCompare<InnerComparator, A, B>
+    requires comparison::IsComparator<InnerComparator, A, B>
 constexpr void poly_comparison::Comparator::Set(
     this Comparator& self, InnerComparator const& target_cmptr,
     meta::TypeWrapper<A>, meta::TypeWrapper<B>) {
     self.target_cmptr = &target_cmptr;
 
-    self.compare_func = [](void const* target_cmptr, void const* a,
-                           void const* b) {
-        return (comparison::Compare)(*static_cast<InnerComparator const*>(
-                                         target_cmptr),
-                                     comparison::OpTags::Order{},
-                                     *static_cast<A const*>(a),
-                                     *static_cast<B const*>(b));
-    };
+    self.vtable = &comparison::GetVTable<InnerComparator, A, B>();
 }
 
-template <comparison::IsOpTag OpTag>
+template <comparison::IsOpTag OpTag, typename A, typename B>
 constexpr auto poly_comparison::Comparator::Compare(this Comparator const& self,
                                                     comparison::Tag, OpTag,
-                                                    void const* a,
-                                                    void const* b) {
-    comparison::Ordering ordering{ self.compare_func(self.target_cmptr, a, b) };
-
+                                                    A const& a, B const& b) {
     if constexpr (meta::IsSame<OpTag, comparison::OpTags::Order>) {
-        return ordering;
+        ZETA_Core_DebugUtils_Diag_PromiseAssert(self.vtable->order != nullptr);
+        return self.vtable->order(self.target_cmptr, &a, &b);
+    } else if constexpr (meta::IsSame<OpTag, comparison::OpTags::Equal>) {
+        ZETA_Core_DebugUtils_Diag_PromiseAssert(self.vtable->equal != nullptr);
+        return self.vtable->equal(self.target_cmptr, &a, &b);
+    } else if constexpr (meta::IsSame<OpTag, comparison::OpTags::NotEqual>) {
+        ZETA_Core_DebugUtils_Diag_PromiseAssert(self.vtable->not_equal !=
+                                                nullptr);
+        return self.vtable->not_equal(self.target_cmptr, &a, &b);
+    } else if constexpr (meta::IsSame<OpTag, comparison::OpTags::Less>) {
+        ZETA_Core_DebugUtils_Diag_PromiseAssert(self.vtable->less != nullptr);
+        return self.vtable->less(self.target_cmptr, &a, &b);
+    } else if constexpr (meta::IsSame<OpTag, comparison::OpTags::LessEqual>) {
+        ZETA_Core_DebugUtils_Diag_PromiseAssert(self.vtable->less_equal !=
+                                                nullptr);
+        return self.vtable->less_equal(self.target_cmptr, &a, &b);
+    } else if constexpr (meta::IsSame<OpTag, comparison::OpTags::Greater>) {
+        ZETA_Core_DebugUtils_Diag_PromiseAssert(self.vtable->greater !=
+                                                nullptr);
+        return self.vtable->greater(self.target_cmptr, &a, &b);
+    } else if constexpr (meta::IsSame<OpTag,
+                                      comparison::OpTags::GreaterEqual>) {
+        ZETA_Core_DebugUtils_Diag_PromiseAssert(self.vtable->greater_equal !=
+                                                nullptr);
+        return self.vtable->greater_equal(self.target_cmptr, &a, &b);
     } else {
-        return (meta::EnumToUnderlying(ordering) &
-                meta::EnumToUnderlying(meta::GetValueWrapperValue<OpTag>)) != 0;
+        static_assert(false);
     }
 }
 

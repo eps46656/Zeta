@@ -18,12 +18,26 @@ constexpr ElemWrapper_<TargetIdx, Elem> const& AccessElemWrapper_(
     return elem_wrapper;
 }
 
+template <size_t TargetIdx, typename Elem>
+constexpr ElemWrapper_<TargetIdx, Elem>&& AccessElemWrapper_(
+    ElemWrapper_<TargetIdx, Elem>&& elem_wrapper) {
+    return elem_wrapper;
+}
+
+template <size_t TargetIdx, typename Elem>
+constexpr ElemWrapper_<TargetIdx, Elem> const&& AccessElemWrapper_(
+    ElemWrapper_<TargetIdx, Elem> const&& elem_wrapper) {
+    return elem_wrapper;
+}
+
 template <size_t... Idxes, typename... Elems>
 template <size_t... ArgIdxes, typename... Args>
 constexpr Tuple_<static_seq::StaticSeq<size_t, Idxes...>, Elems...>::Tuple_(
     static_seq::StaticSeq<size_t, ArgIdxes...>, Args&&... args)
-    : meta::RemoveReferenceFromType<decltype(AccessElemWrapper_<ArgIdxes>(
-          *this))>{ meta::Forward<Args>(args) }... {}
+    : meta::RemoveReferenceFromType<decltype((
+          AccessElemWrapper_<ArgIdxes>)(*this))>{
+          meta::Forward<Args>(args)
+      }... {}
 
 template <size_t... Idxes, typename... Elems>
 template <size_t Idx>
@@ -32,7 +46,7 @@ Tuple_<static_seq::StaticSeq<size_t, Idxes...>, Elems...>::ForwardAccess(
     this Tuple_ const& self) {
     auto& elem_wrapper{ (AccessElemWrapper_<Idx>)(self) };
 
-    return meta::Forward<
+    return static_cast<
         typename meta::RemoveReferenceFromType<decltype(elem_wrapper)>::Elem>(
         elem_wrapper.elem);
 }

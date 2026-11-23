@@ -14,31 +14,31 @@ constexpr void SegShoveR(circular_array::Cntr<Elem>& l_ca,
                          circular_array::Cntr<Elem>& r_ca, size_t shove_cnt);
 
 template <meta::IsObjectType Elem,
-          seq_endpoint::provider::IsProvider<Elem> Provider>
+          seq_endpoint::provider::IsProviderInstOrRef<Elem> ProviderInstOrRef>
 constexpr void SegInsertShoveL(circular_array::Cntr<Elem>& l_ca,
                                circular_array::Cntr<Elem>& r_ca, size_t rl_cnt,
                                size_t ins_cnt, size_t shove_cnt,
-                               Provider&& provider);
+                               ProviderInstOrRef&& provider);
 
 template <meta::IsObjectType Elem,
-          seq_endpoint::provider::IsProvider<Elem> Provider>
+          seq_endpoint::provider::IsProviderInstOrRef<Elem> ProviderInstOrRef>
 constexpr void SegInsertShoveR(circular_array::Cntr<Elem>& l_ca,
                                circular_array::Cntr<Elem>& r_ca, size_t lr_cnt,
                                size_t ins_cnt, size_t shove_cnt,
-                               Provider&& provider);
+                               ProviderInstOrRef&& provider);
 
 template <meta::IsObjectType Elem,
-          seq_endpoint::acceptor::IsAcceptor<Elem> Acceptor>
+          seq_endpoint::acceptor::IsAcceptorInstOrRef<Elem> AcceptorInstOrRef>
 constexpr void SegEraseShoveL(circular_array::Cntr<Elem>& l_ca,
                               circular_array::Cntr<Elem>& r_ca, size_t rl_cnt,
                               size_t ers_cnt, size_t shove_cnt,
-                              Acceptor&& acceptor);
+                              AcceptorInstOrRef&& acceptor);
 
 template <meta::IsObjectType Elem,
-          seq_endpoint::acceptor::IsAcceptor<Elem> Acceptor>
+          seq_endpoint::acceptor::IsAcceptorInstOrRef<Elem> AcceptorInstOrRef>
 constexpr void SegEraseShoveR(circular_array::Cntr<Elem>& l_ca,
                               circular_array::Cntr<Elem>& r_ca, size_t lr_cnt,
                               size_t ers_cnt, size_t shove_cnt,
-                              Acceptor&& acceptor);
+                              AcceptorInstOrRef&& acceptor);
 
 }  // namespace zeta::core::seg_utils

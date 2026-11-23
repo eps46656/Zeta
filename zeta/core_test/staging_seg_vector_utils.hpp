@@ -7,8 +7,8 @@
 #include <zeta/core/poly_allocator.hpp>
 #include <zeta/core/poly_allocator.ipp>
 #include <zeta/core/poly_seq_cntr.ipp>
+#include <zeta/core/seg_vector.ipp>
 #include <zeta/core/seq_cntr.hpp>
-#include <zeta/core/staging_seg_vector.ipp>
 #include <zeta/core_test/seq_cntr_utils.hpp>
 #include <zeta/core_test/std_allocator.hpp>
 
@@ -19,9 +19,9 @@ using PolySeqCntr = core::poly_seq_cntr::Cntr<Elem>;
 
 template <core::meta::IsNonConstObjectType Elem>
 using StagingSegVector =
-    core::staging_seg_vector::Cntr<PolySeqCntr<Elem>,
-                                   core::poly_allocator::Allocator,
-                                   core::poly_allocator::Allocator>;
+    core::seg_vector::StagingSegVector<PolySeqCntr<Elem>,
+                                       core::poly_allocator::Allocator,
+                                       core::poly_allocator::Allocator>;
 
 template <core::meta::IsNonConstObjectType Elem>
 struct Pack {
@@ -31,10 +31,10 @@ struct Pack {
     StagingSegVector<Elem> sv;
 
     constexpr Pack(size_t seg_elem_slot_cnt,
-                   PolySeqCntr<Elem> origin_seq_cntr_ref)
+                   PolySeqCntr<Elem>* origin_seq_cntr_ptr)
         : sv{
               seg_elem_slot_cnt,    //
-              origin_seq_cntr_ref,  //
+              origin_seq_cntr_ptr,  //
               this->seg_alctr,      //
               this->data_alctr,     //
           } {
@@ -42,11 +42,11 @@ struct Pack {
     }
 
     constexpr Pack(size_t seg_elem_slot_cnt,
-                   PolySeqCntr<Elem> origin_seq_cntr_ref,
+                   PolySeqCntr<Elem>* origin_seq_cntr_ptr,
                    StagingSegVector<Elem>& src_sv)
         : sv{
               seg_elem_slot_cnt,    //
-              origin_seq_cntr_ref,  //
+              origin_seq_cntr_ptr,  //
               this->seg_alctr,      //
               this->data_alctr,     //
               src_sv,               //
@@ -63,8 +63,8 @@ constexpr void Sanitize(void const* sv);
 
 template <core::meta::IsNonConstObjectType Elem>
 constexpr PolySeqCntr<Elem> Create(size_t seg_capacity,
-                                   PolySeqCntr<Elem> origin_seq_cntr_ref) {
-    Pack<Elem>* pack{ new Pack<Elem>{ seg_capacity, origin_seq_cntr_ref } };
+                                   PolySeqCntr<Elem>* origin_seq_cntr_ptr) {
+    Pack<Elem>* pack{ new Pack<Elem>{ seg_capacity, origin_seq_cntr_ptr } };
 
     auto* sv{ &pack->sv };
 
@@ -79,11 +79,11 @@ constexpr PolySeqCntr<Elem> Create(size_t seg_capacity,
 
 template <core::meta::IsNonConstObjectType Elem>
 constexpr PolySeqCntr<Elem> Create(size_t seg_capacity,
-                                   PolySeqCntr<Elem> origin_seq_cntr_ref,
+                                   PolySeqCntr<Elem>* origin_seq_cntr_ptr,
                                    StagingSegVector<Elem>& src_sv) {
     Pack<Elem>* pack{ new Pack<Elem>{
         seg_capacity,
-        origin_seq_cntr_ref,
+        origin_seq_cntr_ptr,
         src_sv,
     } };
 

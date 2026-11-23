@@ -7,13 +7,14 @@
 
 namespace zeta::core::seq_endpoint {
 
-template <typename Acceptor>
-constexpr decltype(auto) acceptor::IsEnd(Acceptor&& acceptor) {
+template <typename AcceptorInstOrRef>
+constexpr decltype(auto) acceptor::IsEnd(AcceptorInstOrRef&& acceptor) {
     return acceptor.IsEnd(Tag{});
 }
 
-template <typename Acceptor, lifecycle::IsSrcStorageView SrcStorageView>
-constexpr decltype(auto) acceptor::Transfer(Acceptor&& acceptor,
+template <typename AcceptorInstOrRef,
+          lifecycle::IsSrcStorageView SrcStorageView>
+constexpr decltype(auto) acceptor::Transfer(AcceptorInstOrRef&& acceptor,
                                             SrcStorageView src,
                                             ptrdiff_t src_elem_stride,
                                             size_t cnt) {
@@ -53,13 +54,14 @@ constexpr size_t acceptor::BasicAcceptor::Transfer(Tag, SrcStorageView src,
 
 // -----------------------------------------------------------------------------
 
-template <typename Provider>
-constexpr decltype(auto) provider::IsEnd(Provider&& provider) {
+template <typename ProviderInstOrRef>
+constexpr decltype(auto) provider::IsEnd(ProviderInstOrRef&& provider) {
     return provider.IsEnd(Tag{});
 }
 
-template <typename Provider, lifecycle::IsDstStorageView DstStorageView>
-constexpr decltype(auto) provider::Transfer(Provider&& provider,
+template <typename ProviderInstOrRef,
+          lifecycle::IsDstStorageView DstStorageView>
+constexpr decltype(auto) provider::Transfer(ProviderInstOrRef&& provider,
                                             DstStorageView dst,
                                             ptrdiff_t dst_elem_stride,
                                             size_t cnt) {

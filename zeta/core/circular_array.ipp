@@ -28,14 +28,14 @@ constexpr circular_array::Cursor::operator seq_cntr::CursorLimit(
     this Cursor const& self) {
     seq_cntr::CursorLimit ret;
 
-    utils::MemCopy(&ret, &self, sizeof(Cursor));
+    mem_ops::MemCopy(&ret, &self, sizeof(Cursor));
 
     return ret;
 }
 
 constexpr circular_array::Cursor& circular_array::Cursor::operator=(
     seq_cntr::CursorLimit const& src_cursor) {
-    utils::MemCopy(this, &src_cursor, sizeof(Cursor));
+    mem_ops::MemCopy(this, &src_cursor, sizeof(Cursor));
     return *this;
 }
 
@@ -311,6 +311,18 @@ VEC_BW_MOVE:
 }
 
 template <meta::IsObjectType Elem>
+constexpr meta::TypeWrapper<Elem> circular_array::Cntr<Elem>::GetElemType(
+    seq_cntr::Tag) {
+    return {};
+}
+
+template <meta::IsObjectType Elem>
+constexpr meta::TypeWrapper<circular_array::Cursor>
+circular_array::Cntr<Elem>::GetCursorType(seq_cntr::Tag) {
+    return {};
+}
+
+template <meta::IsObjectType Elem>
 template <
     meta::IsAnySame<circular_array::Cntr<Elem>&, circular_array::Cntr<Elem>&&>
         TargetCntr>
@@ -400,27 +412,6 @@ template <meta::IsObjectType Elem>
 constexpr seq_cntr::capability::Flag
 circular_array::Cntr<Elem>::GetDynamicDisabledCapabilityFlag(seq_cntr::Tag) {
     return seq_cntr::capability::empty_cap_flag;
-}
-
-template <meta::IsObjectType Elem>
-template <meta::IsAnySame<
-    circular_array::Cntr<Elem>&, circular_array::Cntr<Elem> const&,
-    circular_array::Cntr<Elem>&&, circular_array::Cntr<Elem> const&&>
-              TargetCntr>
-constexpr meta::TypeWrapper<Elem> circular_array::Cntr<Elem>::GetElemType(
-    seq_cntr::Tag, meta::TypeWrapper<TargetCntr>) {
-    return {};
-}
-
-template <meta::IsObjectType Elem>
-template <meta::IsAnySame<
-    circular_array::Cntr<Elem>&, circular_array::Cntr<Elem> const&,
-    circular_array::Cntr<Elem>&&, circular_array::Cntr<Elem> const&&>
-              TargetCntr>
-constexpr meta::TypeWrapper<circular_array::Cursor>
-circular_array::Cntr<Elem>::GetCursorType(seq_cntr::Tag,
-                                          meta::TypeWrapper<TargetCntr>) {
-    return {};
 }
 
 template <meta::IsObjectType Elem>
@@ -683,15 +674,15 @@ constexpr void ReadWrite_  // NOLINT(misc-use-internal-linkage)
 
         requires meta::Implies(
             op == ReadWriteOp_::Read,
-            seq_endpoint::acceptor::IsAcceptorLike<Endpoint, Elem>);
+            seq_endpoint::acceptor::IsAcceptorInstOrRef<Endpoint, Elem>);
 
         requires meta::Implies(
             op == ReadWriteOp_::Write,
-            seq_endpoint::provider::IsProviderLike<Endpoint, Elem>);
+            seq_endpoint::provider::IsProviderInstOrRef<Endpoint, Elem>);
 
         requires meta::Implies(
             op == ReadWriteOp_::ReadWrite,
-            seq_endpoint::acceptor::IsAcceptorLike<Endpoint, Elem>);
+            seq_endpoint::acceptor::IsAcceptorInstOrRef<Endpoint, Elem>);
     }
 {
     auto&& self{ self_view.GetRef() };
@@ -744,10 +735,11 @@ constexpr void ReadWrite_  // NOLINT(misc-use-internal-linkage)
 }  // namespace circular_array::detail
 
 template <meta::IsObjectType Elem>
-template <seq_endpoint::acceptor::IsAcceptor<Elem> Acceptor>
+template <seq_endpoint::acceptor::IsAcceptorInstOrRef<Elem> AcceptorInstOrRef>
 constexpr void circular_array::Cntr<Elem>::Read(this auto&& self, seq_cntr::Tag,
                                                 Cursor const* pos_cursor,
-                                                size_t cnt, Acceptor&& acceptor,
+                                                size_t cnt,
+                                                AcceptorInstOrRef&& acceptor,
                                                 Cursor* dst_cursor) {
     detail::CheckCursor_(self, pos_cursor);
 
@@ -762,10 +754,10 @@ constexpr void circular_array::Cntr<Elem>::Read(this auto&& self, seq_cntr::Tag,
 }
 
 template <meta::IsObjectType Elem>
-template <seq_endpoint::provider::IsProvider<Elem> Provider>
+template <seq_endpoint::provider::IsProviderInstOrRef<Elem> ProviderInstOrRef>
 constexpr void circular_array::Cntr<Elem>::Write(
-    this meta::IsNonConstWithoutReference auto&& self, seq_cntr::Tag,
-    Cursor const* pos_cursor, size_t cnt, Provider&& provider,
+    this meta::IsNonConstTypeWithoutReference auto&& self, seq_cntr::Tag,
+    Cursor const* pos_cursor, size_t cnt, ProviderInstOrRef&& provider,
     Cursor* dst_cursor) {
     detail::CheckCursor_(self, pos_cursor);
 
@@ -780,10 +772,10 @@ constexpr void circular_array::Cntr<Elem>::Write(
 }
 
 template <meta::IsObjectType Elem>
-template <seq_endpoint::acceptor::IsAcceptor<Elem> Acceptor>
+template <seq_endpoint::acceptor::IsAcceptorInstOrRef<Elem> AcceptorInstOrRef>
 constexpr void circular_array::Cntr<Elem>::ReadWrite(
-    this meta::IsNonConstWithoutReference auto&& self, seq_cntr::Tag,
-    Cursor const* pos_cursor, size_t cnt, Acceptor&& acceptor,
+    this meta::IsNonConstTypeWithoutReference auto&& self, seq_cntr::Tag,
+    Cursor const* pos_cursor, size_t cnt, AcceptorInstOrRef&& acceptor,
     Cursor* dst_cursor) {
     detail::CheckCursor_(self, pos_cursor);
 
@@ -798,10 +790,9 @@ constexpr void circular_array::Cntr<Elem>::ReadWrite(
 }
 
 template <meta::IsObjectType Elem>
-template <seq_endpoint::acceptor::IsAcceptor<Elem> Acceptor>
-constexpr void circular_array::Cntr<Elem>::IdxRead(this auto&& self, size_t idx,
-                                                   size_t cnt,
-                                                   Acceptor&& acceptor) {
+template <seq_endpoint::acceptor::IsAcceptorInstOrRef<Elem> AcceptorInstOrRef>
+constexpr void circular_array::Cntr<Elem>::IdxRead(
+    this auto&& self, size_t idx, size_t cnt, AcceptorInstOrRef&& acceptor) {
     detail::ReadWrite_(
         lifecycle::MakeStorageView(meta::Forward<decltype(self)>(self)),
         meta::AutoValueWrapper<detail::ReadWriteOp_::Read>{}, idx, cnt,
@@ -809,10 +800,10 @@ constexpr void circular_array::Cntr<Elem>::IdxRead(this auto&& self, size_t idx,
 }
 
 template <meta::IsObjectType Elem>
-template <seq_endpoint::provider::IsProvider<Elem> Provider>
+template <seq_endpoint::provider::IsProviderInstOrRef<Elem> ProviderInstOrRef>
 constexpr void circular_array::Cntr<Elem>::IdxWrite(
-    this meta::IsNonConstWithoutReference auto&& self, size_t idx, size_t cnt,
-    Provider&& provider) {
+    this meta::IsNonConstTypeWithoutReference auto&& self, size_t idx,
+    size_t cnt, ProviderInstOrRef&& provider) {
     detail::ReadWrite_(
         lifecycle::MakeStorageView(meta::Forward<decltype(self)>(self)),
         meta::AutoValueWrapper<detail::ReadWriteOp_::Write>{}, idx, cnt,
@@ -820,10 +811,10 @@ constexpr void circular_array::Cntr<Elem>::IdxWrite(
 }
 
 template <meta::IsObjectType Elem>
-template <seq_endpoint::acceptor::IsAcceptor<Elem> Acceptor>
+template <seq_endpoint::acceptor::IsAcceptorInstOrRef<Elem> AcceptorInstOrRef>
 constexpr void circular_array::Cntr<Elem>::IdxReadWrite(
-    this meta::IsNonConstWithoutReference auto&& self, size_t idx, size_t cnt,
-    Acceptor&& acceptor) {
+    this meta::IsNonConstTypeWithoutReference auto&& self, size_t idx,
+    size_t cnt, AcceptorInstOrRef&& acceptor) {
     detail::ReadWrite_(
         lifecycle::MakeStorageView(meta::Forward<decltype(self)>(self)),
         meta::AutoValueWrapper<detail::ReadWriteOp_::ReadWrite>{}, idx, cnt,
@@ -831,10 +822,10 @@ constexpr void circular_array::Cntr<Elem>::IdxReadWrite(
 }
 
 template <meta::IsObjectType Elem>
-template <seq_endpoint::provider::IsProvider<Elem> Provider>
+template <seq_endpoint::provider::IsProviderInstOrRef<Elem> ProviderInstOrRef>
 constexpr void circular_array::Cntr<Elem>::PushL(
-    this meta::IsNonConstWithoutReference auto&& self, seq_cntr::Tag,
-    size_t cnt, Provider&& provider, Cursor* dst_beg_cursor,
+    this meta::IsNonConstTypeWithoutReference auto&& self, seq_cntr::Tag,
+    size_t cnt, ProviderInstOrRef&& provider, Cursor* dst_beg_cursor,
     Cursor* dst_end_cursor) {
     detail::CheckCntr_(self);
 
@@ -862,10 +853,10 @@ constexpr void circular_array::Cntr<Elem>::PushL(
 }
 
 template <meta::IsObjectType Elem>
-template <seq_endpoint::provider::IsProvider<Elem> Provider>
+template <seq_endpoint::provider::IsProviderInstOrRef<Elem> ProviderInstOrRef>
 constexpr void circular_array::Cntr<Elem>::PushR(
-    this meta::IsNonConstWithoutReference auto&& self, seq_cntr::Tag,
-    size_t cnt, Provider&& provider, Cursor* dst_beg_cursor,
+    this meta::IsNonConstTypeWithoutReference auto&& self, seq_cntr::Tag,
+    size_t cnt, ProviderInstOrRef&& provider, Cursor* dst_beg_cursor,
     Cursor* dst_end_cursor) {
     detail::CheckCntr_(self);
 
@@ -895,10 +886,11 @@ constexpr void circular_array::Cntr<Elem>::PushR(
 }
 
 template <meta::IsObjectType Elem>
-template <seq_endpoint::provider::IsProvider<Elem> Provider>
+template <seq_endpoint::provider::IsProviderInstOrRef<Elem> ProviderInstOrRef>
 constexpr void circular_array::Cntr<Elem>::Insert(
-    this meta::IsNonConstWithoutReference auto&& self, seq_cntr::Tag,
-    Cursor* pos_cursor, size_t cnt, Provider&& provider, Cursor* dst_cursor) {
+    this meta::IsNonConstTypeWithoutReference auto&& self, seq_cntr::Tag,
+    Cursor* pos_cursor, size_t cnt, ProviderInstOrRef&& provider,
+    Cursor* dst_cursor) {
     detail::CheckCursor_(self, pos_cursor);
 
     size_t idx{ pos_cursor->idx };
@@ -919,10 +911,10 @@ constexpr void circular_array::Cntr<Elem>::Insert(
 }
 
 template <meta::IsObjectType Elem>
-template <seq_endpoint::provider::IsProvider<Elem> Provider>
+template <seq_endpoint::provider::IsProviderInstOrRef<Elem> ProviderInstOrRef>
 constexpr void circular_array::Cntr<Elem>::IdxInsert(
-    this meta::IsNonConstWithoutReference auto&& self, size_t idx, size_t cnt,
-    Provider&& provider) {
+    this meta::IsNonConstTypeWithoutReference auto&& self, size_t idx,
+    size_t cnt, ProviderInstOrRef&& provider) {
     detail::CheckCntr_(self);
 
     Elem* data{ self.data };
@@ -1038,20 +1030,20 @@ constexpr void circular_array::Cntr<Elem>::IdxInsert(
 }
 
 template <meta::IsObjectType Elem>
-template <seq_endpoint::acceptor::IsAcceptor<Elem> Acceptor>
+template <seq_endpoint::acceptor::IsAcceptorInstOrRef<Elem> AcceptorInstOrRef>
 constexpr void circular_array::Cntr<Elem>::PopL(
-    this meta::IsNonConstWithoutReference auto&& self, seq_cntr::Tag,
-    size_t cnt, Acceptor&& acceptor, Cursor* dst_cursor) {
+    this meta::IsNonConstTypeWithoutReference auto&& self, seq_cntr::Tag,
+    size_t cnt, AcceptorInstOrRef&& acceptor, Cursor* dst_cursor) {
     detail::CheckCntr_(self);
 
     self.IdxErase(0, cnt, acceptor, dst_cursor);
 }
 
 template <meta::IsObjectType Elem>
-template <seq_endpoint::acceptor::IsAcceptor<Elem> Acceptor>
+template <seq_endpoint::acceptor::IsAcceptorInstOrRef<Elem> AcceptorInstOrRef>
 constexpr void circular_array::Cntr<Elem>::PopR(
-    this meta::IsNonConstWithoutReference auto&& self, seq_cntr::Tag,
-    size_t cnt, Acceptor&& acceptor, Cursor* dst_cursor) {
+    this meta::IsNonConstTypeWithoutReference auto&& self, seq_cntr::Tag,
+    size_t cnt, AcceptorInstOrRef&& acceptor, Cursor* dst_cursor) {
     detail::CheckCntr_(self);
 
     size_t elem_cnt{ self.elem_cnt };
@@ -1060,10 +1052,10 @@ constexpr void circular_array::Cntr<Elem>::PopR(
 }
 
 template <meta::IsObjectType Elem>
-template <seq_endpoint::acceptor::IsAcceptor<Elem> Acceptor>
+template <seq_endpoint::acceptor::IsAcceptorInstOrRef<Elem> AcceptorInstOrRef>
 constexpr void circular_array::Cntr<Elem>::Erase(
-    this meta::IsNonConstWithoutReference auto&& self, seq_cntr::Tag,
-    Cursor* pos_cursor, size_t cnt, Acceptor&& acceptor) {
+    this meta::IsNonConstTypeWithoutReference auto&& self, seq_cntr::Tag,
+    Cursor* pos_cursor, size_t cnt, AcceptorInstOrRef&& acceptor) {
     detail::CheckCursor_(self, pos_cursor);
 
     size_t idx{ pos_cursor->idx };
@@ -1072,10 +1064,10 @@ constexpr void circular_array::Cntr<Elem>::Erase(
 }
 
 template <meta::IsObjectType Elem>
-template <seq_endpoint::acceptor::IsAcceptor<Elem> Acceptor>
+template <seq_endpoint::acceptor::IsAcceptorInstOrRef<Elem> AcceptorInstOrRef>
 constexpr void circular_array::Cntr<Elem>::IdxErase(
-    this meta::IsNonConstWithoutReference auto&& self, size_t idx, size_t cnt,
-    Acceptor&& acceptor, Cursor* dst_cursor) {
+    this meta::IsNonConstTypeWithoutReference auto&& self, size_t idx,
+    size_t cnt, AcceptorInstOrRef&& acceptor, Cursor* dst_cursor) {
     detail::CheckCntr_(self);
 
     Elem* data{ self.data };
@@ -1213,10 +1205,10 @@ constexpr void circular_array::Cntr<Elem>::IdxErase(
 }
 
 template <meta::IsObjectType Elem>
-template <seq_endpoint::acceptor::IsAcceptor<Elem> Acceptor>
+template <seq_endpoint::acceptor::IsAcceptorInstOrRef<Elem> AcceptorInstOrRef>
 constexpr void circular_array::Cntr<Elem>::EraseAll(
-    this meta::IsNonConstWithoutReference auto&& self, seq_cntr::Tag,
-    Acceptor&& acceptor) {
+    this meta::IsNonConstTypeWithoutReference auto&& self, seq_cntr::Tag,
+    AcceptorInstOrRef&& acceptor) {
     detail::CheckCntr_(self);
 
     self.IdxErase(0, self.elem_cnt, acceptor, nullptr);
@@ -1328,9 +1320,6 @@ constexpr void circular_array::Cntr<Elem>::CursorAdvanceR(this Cntr const& self,
 #endif
 }
 
-static_assert(seq_cntr::IsSeqCntr<circular_array::Cntr<int>&>);
-static_assert(seq_cntr::IsSeqCntr<circular_array::Cntr<int> const&>);
-static_assert(seq_cntr::IsSeqCntr<circular_array::Cntr<int>&&>);
-static_assert(seq_cntr::IsSeqCntr<circular_array::Cntr<int> const&&>);
+static_assert(seq_cntr::IsSeqCntr<circular_array::Cntr<int>>);
 
 }  // namespace zeta::core

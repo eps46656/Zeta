@@ -8,15 +8,16 @@ namespace zeta::core::seq_cntr_utils {
 
 namespace acceptor {
 
-template <seq_cntr::IsSeqCntr Cntr>
+template <seq_cntr::IsSeqCntrRef CntrRef>
 struct Acceptor {
-    using Elem = meta::GetTypeWrapperType<decltype(seq_cntr::GetElemType(
-        meta::TypeWrapper<meta::RemoveReferenceFromType<Cntr>>{}))>;
+    using Elem = meta::GetTypeWrapperType<
+        decltype(seq_cntr::GetElemType<meta::RemoveConstReference<CntrRef>>())>;
 
-    using Cursor = meta::GetTypeWrapperType<decltype(seq_cntr::GetCursorType(
-        meta::TypeWrapper<meta::RemoveReferenceFromType<Cntr>>{}))>;
+    using Cursor = meta::GetTypeWrapperType<
+        decltype(seq_cntr::GetCursorType<
+                 meta::RemoveConstReference<CntrRef>>())>;
 
-    Cntr&& cntr;
+    CntrRef cntr;
     Cursor cursor;
     size_t cnt;
 
@@ -33,15 +34,18 @@ struct Acceptor {
 
 namespace provider {
 
-template <seq_cntr::IsSeqCntr Cntr>
+template <seq_cntr::IsSeqCntrRef CntrRef>
 struct Provider {
-    using Elem = meta::GetTypeWrapperType<decltype(seq_cntr::GetElemType(
-        meta::TypeWrapper<Cntr>{}))>;
+    static_assert(meta::IsReferenceType<CntrRef>);
 
-    using Cursor = meta::GetTypeWrapperType<decltype(seq_cntr::GetCursorType(
-        meta::TypeWrapper<Cntr>{}))>;
+    using Elem = meta::GetTypeWrapperType<
+        decltype(seq_cntr::GetElemType<meta::RemoveConstReference<CntrRef>>())>;
 
-    Cntr cntr;
+    using Cursor = meta::GetTypeWrapperType<
+        decltype(seq_cntr::GetCursorType<
+                 meta::RemoveConstReference<CntrRef>>())>;
+
+    CntrRef cntr;
     Cursor cursor;
     size_t cnt;
 
@@ -56,12 +60,16 @@ struct Provider {
 
 }  // namespace provider
 
-template <seq_cntr::IsSeqCntr DstSeqCntr, seq_cntr::IsSeqCntr SrcSeqCntr>
-constexpr void RangeTransfer(DstSeqCntr&& dst_cntr, SrcSeqCntr&& src_cntr,
-                             size_t dst_beg, size_t src_beg, size_t cnt);
+template <seq_cntr::IsSeqCntrInstOrRef DstSeqCntrInstOrRef,
+          seq_cntr::IsSeqCntrInstOrRef SrcSeqCntrInstOrRef>
+constexpr void RangeTransfer(DstSeqCntrInstOrRef&& dst_cntr,
+                             SrcSeqCntrInstOrRef&& src_cntr, size_t dst_beg,
+                             size_t src_beg, size_t cnt);
 
-template <seq_cntr::IsSeqCntr DstSeqCntr, seq_cntr::IsSeqCntr SrcSeqCntr>
-constexpr void Transfer(DstSeqCntr&& dst_cntr, SrcSeqCntr&& src_cntr);
+template <seq_cntr::IsSeqCntrInstOrRef DstSeqCntrInstOrRef,
+          seq_cntr::IsSeqCntrInstOrRef SrcSeqCntrInstOrRef>
+constexpr void Transfer(DstSeqCntrInstOrRef&& dst_cntr,
+                        SrcSeqCntrInstOrRef&& src_cntr);
 
 enum struct CapabilityKind : unsigned char {
     StaticEnable   = 0b0001,

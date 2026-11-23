@@ -6,20 +6,20 @@
 
 namespace zeta::core {
 
-template <seq_cntr::IsSeqCntr Cntr>
-constexpr bool seq_cntr_utils::acceptor::Acceptor<Cntr>::IsEnd(
+template <seq_cntr::IsSeqCntrRef CntrRef>
+constexpr bool seq_cntr_utils::acceptor::Acceptor<CntrRef>::IsEnd(
     this Acceptor const& self, seq_endpoint::acceptor::Tag) {
     return self.cnt == 0;
 }
 
-template <seq_cntr::IsSeqCntr Cntr>
+template <seq_cntr::IsSeqCntrRef CntrRef>
 template <lifecycle::IsSrcStorageView SrcStorageView>
-constexpr size_t seq_cntr_utils::acceptor::Acceptor<Cntr>::Transfer(
+constexpr size_t seq_cntr_utils::acceptor::Acceptor<CntrRef>::Transfer(
     this Acceptor& self, seq_endpoint::acceptor::Tag, SrcStorageView src,
     ptrdiff_t src_elem_stride, size_t cnt) {
     size_t transfer_cnt{ comparison_utils::BasicMin(self.cnt, cnt) };
 
-    seq_cntr::Write(meta::Forward<Cntr>(self.cntr), &self.cursor, transfer_cnt,
+    seq_cntr::Write(static_cast<CntrRef>(self.cntr), &self.cursor, transfer_cnt,
                     lin_seq_endpoint::provider::Provider<Elem>{
                         .data{ src },
                         .elem_stride{ src_elem_stride },
@@ -32,20 +32,20 @@ constexpr size_t seq_cntr_utils::acceptor::Acceptor<Cntr>::Transfer(
     return transfer_cnt;
 }
 
-template <seq_cntr::IsSeqCntr Cntr>
-constexpr bool seq_cntr_utils::provider::Provider<Cntr>::IsEnd(
+template <seq_cntr::IsSeqCntrRef CntrRef>
+constexpr bool seq_cntr_utils::provider::Provider<CntrRef>::IsEnd(
     this Provider const& self, seq_endpoint::provider::Tag) {
     return self.cnt == 0;
 }
 
-template <seq_cntr::IsSeqCntr Cntr>
+template <seq_cntr::IsSeqCntrRef CntrRef>
 template <lifecycle::IsDstStorageView DstStorageView>
-constexpr size_t seq_cntr_utils::provider::Provider<Cntr>::Transfer(
+constexpr size_t seq_cntr_utils::provider::Provider<CntrRef>::Transfer(
     this Provider& self, seq_endpoint::provider::Tag, DstStorageView dst,
     ptrdiff_t dst_elem_stride, size_t cnt) {
     size_t transfer_cnt{ comparison_utils::BasicMin(self.cnt, cnt) };
 
-    seq_cntr::Read(meta::Forward<Cntr>(self.cntr), &self.cursor, transfer_cnt,
+    seq_cntr::Read(static_cast<CntrRef>(self.cntr), &self.cursor, transfer_cnt,
                    lin_seq_endpoint::acceptor::Acceptor<DstStorageView>{
                        .data{ dst },
                        .elem_stride{ dst_elem_stride },
@@ -58,10 +58,12 @@ constexpr size_t seq_cntr_utils::provider::Provider<Cntr>::Transfer(
     return transfer_cnt;
 }
 
-template <seq_cntr::IsSeqCntr DstCntr, seq_cntr::IsSeqCntr SrcCntr>
-constexpr void seq_cntr_utils::RangeTransfer(DstCntr&& dst_cntr,
-                                             SrcCntr&& src_cntr, size_t dst_beg,
-                                             size_t src_beg, size_t cnt) {
+template <seq_cntr::IsSeqCntrInstOrRef DstCntrInstOrRef,
+          seq_cntr::IsSeqCntrInstOrRef SrcCntrInstOrRef>
+constexpr void seq_cntr_utils::RangeTransfer(DstCntrInstOrRef&& dst_cntr,
+                                             SrcCntrInstOrRef&& src_cntr,
+                                             size_t dst_beg, size_t src_beg,
+                                             size_t cnt) {
     size_t dst_elem_cnt{ seq_cntr::GetElemCnt(dst_cntr) };
     size_t src_elem_cnt{ seq_cntr::GetElemCnt(src_cntr) };
 
@@ -81,11 +83,11 @@ constexpr void seq_cntr_utils::RangeTransfer(DstCntr&& dst_cntr,
         return;
     }
 
-    using DstCursor = meta::GetTypeWrapperType<decltype(seq_cntr::GetCursorType(
-        meta::TypeWrapper<DstCntr>{}))>;
+    using DstCursor = meta::GetTypeWrapperType<
+        decltype(seq_cntr::GetCursorType<DstCntrInstOrRef>())>;
 
-    using SrcCursor = meta::GetTypeWrapperType<decltype(seq_cntr::GetCursorType(
-        meta::TypeWrapper<SrcCntr>{}))>;
+    using SrcCursor = meta::GetTypeWrapperType<
+        decltype(seq_cntr::GetCursorType<SrcCntrInstOrRef>())>;
 
     DstCursor dst_cursor;
     SrcCursor src_cursor;
@@ -93,15 +95,17 @@ constexpr void seq_cntr_utils::RangeTransfer(DstCntr&& dst_cntr,
     seq_cntr::Refer(dst_cntr, dst_beg, &dst_cursor, nullptr);
     seq_cntr::Refer(src_cntr, src_beg, &src_cursor, nullptr);
 
-    provider::Provider<SrcCntr> provider{ meta::Forward<SrcCntr>(src_cntr),
-                                          src_cursor, cnt };
+    provider::Provider<SrcCntrInstOrRef> provider{
+        meta::Forward<SrcCntrInstOrRef>(src_cntr), src_cursor, cnt
+    };
 
     seq_cntr::Write(dst_cntr, &dst_cursor, cnt, provider, &dst_cursor);
 }
 
-template <seq_cntr::IsSeqCntr DstCntr, seq_cntr::IsSeqCntr SrcCntr>
-constexpr void seq_cntr_utils::Transfer(DstCntr&& dst_cntr,
-                                        SrcCntr&& src_cntr) {
+template <seq_cntr::IsSeqCntrInstOrRef DstCntrInstOrRef,
+          seq_cntr::IsSeqCntrInstOrRef SrcCntrInstOrRef>
+constexpr void seq_cntr_utils::Transfer(DstCntrInstOrRef&& dst_cntr,
+                                        SrcCntrInstOrRef&& src_cntr) {
 #pragma push_macro("TestCapability")
 // NOLINTNEXTLINE(cppcoreguidelines-macro-usage)
 #define TestCapability(cap_flag, cap_name)        \
@@ -112,27 +116,31 @@ constexpr void seq_cntr_utils::Transfer(DstCntr&& dst_cntr,
     size_t dst_elem_cnt{ seq_cntr::GetElemCnt(dst_cntr) };
     size_t src_elem_cnt{ seq_cntr::GetElemCnt(src_cntr) };
 
-    using DstCursor = meta::GetTypeWrapperType<decltype(seq_cntr::GetCursorType(
-        meta::TypeWrapper<DstCntr&&>{}))>;
+    using DstCursor = meta::GetTypeWrapperType<
+        decltype(seq_cntr::GetCursorType<
+                 meta::RemoveConstReference<DstCntrInstOrRef>>())>;
 
-    using SrcCursor = meta::GetTypeWrapperType<decltype(seq_cntr::GetCursorType(
-        meta::TypeWrapper<SrcCntr&&>{}))>;
+    using SrcCursor = meta::GetTypeWrapperType<
+        decltype(seq_cntr::GetCursorType<
+                 meta::RemoveConstReference<SrcCntrInstOrRef>>())>;
 
     DstCursor dst_cursor;
     SrcCursor src_cursor;
 
     seq_cntr::PeekL(src_cntr, &src_cursor, nullptr);
 
-    provider::Provider<SrcCntr> provider{ meta::Forward<SrcCntr>(src_cntr),
-                                          src_cursor, src_elem_cnt };
+    provider::Provider<SrcCntrInstOrRef> provider{
+        meta::Forward<SrcCntrInstOrRef>(src_cntr), src_cursor, src_elem_cnt
+    };
 
     constexpr seq_cntr::capability::Flag se_capability_flag{
-        seq_cntr::GetStaticEnabledCapabilityFlag(meta::TypeWrapper<DstCntr&&>())
+        seq_cntr::GetStaticEnabledCapabilityFlag(
+            meta::TypeWrapper<DstCntrInstOrRef&&>{})
     };
 
     constexpr seq_cntr::capability::Flag sd_capability_flag{
         seq_cntr::GetStaticDisabledCapabilityFlag(
-            meta::TypeWrapper<DstCntr&&>())
+            meta::TypeWrapper<DstCntrInstOrRef&&>{})
     };
 
     seq_cntr::capability::Flag de_capability_flag{

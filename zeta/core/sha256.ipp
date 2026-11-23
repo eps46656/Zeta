@@ -1,8 +1,8 @@
 #pragma once
 
-#include <zeta/core/comparison_utils.ipp>
+#include <zeta/core/debug_utils/diag.ipp>
+#include <zeta/core/mem_ops.ipp>
 #include <zeta/core/sha256.hpp>
-#include <zeta/core/utils.ipp>
 
 namespace zeta::core {
 
@@ -115,12 +115,12 @@ constexpr void HasherRotate_(Hasher& hasher, unsigned char const* octets,
         size_t buffer_res_octet_cnt{ chunk_octet_cnt - buffer_octet_cnt };
 
         if (cnt < buffer_res_octet_cnt) {
-            utils::MemCopy(hasher.buffer + buffer_octet_cnt, octets, cnt);
+            mem_ops::MemCopy(hasher.buffer + buffer_octet_cnt, octets, cnt);
             return;
         }
 
-        utils::MemCopy(hasher.buffer + buffer_octet_cnt, octets,
-                       buffer_res_octet_cnt);
+        mem_ops::MemCopy(hasher.buffer + buffer_octet_cnt, octets,
+                         buffer_res_octet_cnt);
 
         octets += buffer_res_octet_cnt;
         cnt -= buffer_res_octet_cnt;
@@ -133,7 +133,7 @@ constexpr void HasherRotate_(Hasher& hasher, unsigned char const* octets,
         (ChunkRotate_)(hasher.hs, octets);
     }
 
-    if (0 < cnt) { utils::MemCopy(hasher.buffer, octets, cnt); }
+    if (0 < cnt) { mem_ops::MemCopy(hasher.buffer, octets, cnt); }
 }
 
 constexpr void GetDigest_(Hasher const& hasher, unsigned _BitInt(32) * dst_hs) {

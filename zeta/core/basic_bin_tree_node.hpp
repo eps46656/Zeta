@@ -98,10 +98,9 @@ struct Node : public NodeBase<NodeTplArgList(_)> {
     constexpr void Reset(size_t acc_size)
         requires acc_size_en;
 
-    static constexpr bool IsConstType(bin_tree::Tag, meta::TypeWrapper<Node>);
+    static constexpr bool IsConst(bin_tree::Tag, meta::TypeWrapper<Node>);
 
-    static constexpr bool IsConstType(bin_tree::Tag,
-                                      meta::TypeWrapper<Node const>);
+    static constexpr bool IsConst(bin_tree::Tag, meta::TypeWrapper<Node const>);
 
     static constexpr bool HasAccSize(bin_tree::Tag, meta::TypeWrapper<Node>);
 

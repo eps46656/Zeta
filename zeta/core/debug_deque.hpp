@@ -40,6 +40,10 @@ struct Cntr {
 
     constexpr ~Cntr();
 
+    static constexpr meta::TypeWrapper<Elem> GetElemType(seq_cntr::Tag);
+
+    static constexpr meta::TypeWrapper<Cursor> GetCursorType(seq_cntr::Tag);
+
     template <meta::IsAnySame<Cntr&, Cntr&&> TargetCntr>
     static constexpr seq_cntr::capability::Flag GetStaticEnabledCapabilityFlag(
         seq_cntr::Tag, meta::TypeWrapper<TargetCntr>);
@@ -61,16 +65,6 @@ struct Cntr {
 
     static constexpr seq_cntr::capability::Flag
         GetDynamicDisabledCapabilityFlag(seq_cntr::Tag);
-
-    template <
-        meta::IsAnySame<Cntr&, Cntr const&, Cntr&&, Cntr const&&> TargetCntr>
-    static constexpr meta::TypeWrapper<Elem> GetElemType(
-        seq_cntr::Tag, meta::TypeWrapper<TargetCntr>);
-
-    template <
-        meta::IsAnySame<Cntr&, Cntr const&, Cntr&&, Cntr const&&> TargetCntr>
-    static constexpr meta::TypeWrapper<Cursor> GetCursorType(
-        seq_cntr::Tag, meta::TypeWrapper<TargetCntr>);
 
     constexpr void* GetReferedInstPtr(this Cntr const& self, seq_cntr::Tag);
 
@@ -98,55 +92,68 @@ struct Cntr {
                            Cursor const* pos_cursor,
                            resolving::Packet<Elem, Elem>* resolving_packet);
 
-    template <seq_endpoint::acceptor::IsAcceptor<Elem> Acceptor>
+    template <
+        seq_endpoint::acceptor::IsAcceptorInstOrRef<Elem> AcceptorInstOrRef>
     constexpr void Read(this auto&& self, seq_cntr::Tag,
-                        Cursor const* pos_cursor, size_t cnt, Acceptor&& reader,
-                        Cursor* dst_cursor);
+                        Cursor const* pos_cursor, size_t cnt,
+                        AcceptorInstOrRef&& acceptor, Cursor* dst_cursor);
 
-    template <seq_endpoint::provider::IsProvider<Elem> Provider>
-    constexpr void Write(this meta::IsNonConstWithoutReference auto&& self,
+    template <
+        seq_endpoint::provider::IsProviderInstOrRef<Elem> ProviderInstOrRef>
+    constexpr void Write(this meta::IsNonConstTypeWithoutReference auto&& self,
                          seq_cntr::Tag, Cursor const* pos_cursor, size_t cnt,
-                         Provider&& writer, Cursor* dst_cursor);
+                         ProviderInstOrRef&& provider, Cursor* dst_cursor);
 
-    template <seq_endpoint::acceptor::IsAcceptor<Elem> Acceptor>
-    constexpr void ReadWrite(this meta::IsNonConstWithoutReference auto&& self,
-                             seq_cntr::Tag, Cursor const* pos_cursor,
-                             size_t cnt, Acceptor&& acceptor,
-                             Cursor* dst_cursor);
+    template <
+        seq_endpoint::acceptor::IsAcceptorInstOrRef<Elem> AcceptorInstOrRef>
+    constexpr void ReadWrite(
+        this meta::IsNonConstTypeWithoutReference auto&& self, seq_cntr::Tag,
+        Cursor const* pos_cursor, size_t cnt, AcceptorInstOrRef&& acceptor,
+        Cursor* dst_cursor);
 
-    template <seq_endpoint::provider::IsProvider<Elem> Provider>
-    constexpr void PushL(this meta::IsNonConstWithoutReference auto&& self,
-                         seq_cntr::Tag, size_t cnt, Provider&& writer,
-                         Cursor* dst_beg_cursor, Cursor* dst_end_cursor);
+    template <
+        seq_endpoint::provider::IsProviderInstOrRef<Elem> ProviderInstOrRef>
+    constexpr void PushL(this meta::IsNonConstTypeWithoutReference auto&& self,
+                         seq_cntr::Tag, size_t cnt,
+                         ProviderInstOrRef&& provider, Cursor* dst_beg_cursor,
+                         Cursor* dst_end_cursor);
 
-    template <seq_endpoint::provider::IsProvider<Elem> Provider>
-    constexpr void PushR(this meta::IsNonConstWithoutReference auto&& self,
-                         seq_cntr::Tag, size_t cnt, Provider&& writer,
-                         Cursor* dst_beg_cursor, Cursor* dst_end_cursor);
+    template <
+        seq_endpoint::provider::IsProviderInstOrRef<Elem> ProviderInstOrRef>
+    constexpr void PushR(this meta::IsNonConstTypeWithoutReference auto&& self,
+                         seq_cntr::Tag, size_t cnt,
+                         ProviderInstOrRef&& provider, Cursor* dst_beg_cursor,
+                         Cursor* dst_end_cursor);
 
-    template <seq_endpoint::provider::IsProvider<Elem> Provider>
-    constexpr void Insert(this meta::IsNonConstWithoutReference auto&& self,
+    template <
+        seq_endpoint::provider::IsProviderInstOrRef<Elem> ProviderInstOrRef>
+    constexpr void Insert(this meta::IsNonConstTypeWithoutReference auto&& self,
                           seq_cntr::Tag, Cursor* pos_cursor, size_t cnt,
-                          Provider&& writer, Cursor* dst_cursor);
+                          ProviderInstOrRef&& provider, Cursor* dst_cursor);
 
-    template <seq_endpoint::acceptor::IsAcceptor<Elem> Acceptor>
-    constexpr void PopL(this meta::IsNonConstWithoutReference auto&& self,
-                        seq_cntr::Tag, size_t cnt, Acceptor&& reader,
+    template <
+        seq_endpoint::acceptor::IsAcceptorInstOrRef<Elem> AcceptorInstOrRef>
+    constexpr void PopL(this meta::IsNonConstTypeWithoutReference auto&& self,
+                        seq_cntr::Tag, size_t cnt, AcceptorInstOrRef&& acceptor,
                         Cursor* dst_cursor);
 
-    template <seq_endpoint::acceptor::IsAcceptor<Elem> Acceptor>
-    constexpr void PopR(this meta::IsNonConstWithoutReference auto&& self,
-                        seq_cntr::Tag, size_t cnt, Acceptor&& reader,
+    template <
+        seq_endpoint::acceptor::IsAcceptorInstOrRef<Elem> AcceptorInstOrRef>
+    constexpr void PopR(this meta::IsNonConstTypeWithoutReference auto&& self,
+                        seq_cntr::Tag, size_t cnt, AcceptorInstOrRef&& acceptor,
                         Cursor* dst_cursor);
 
-    template <seq_endpoint::acceptor::IsAcceptor<Elem> Acceptor>
-    constexpr void Erase(this meta::IsNonConstWithoutReference auto&& self,
+    template <
+        seq_endpoint::acceptor::IsAcceptorInstOrRef<Elem> AcceptorInstOrRef>
+    constexpr void Erase(this meta::IsNonConstTypeWithoutReference auto&& self,
                          seq_cntr::Tag, Cursor* pos_cursor, size_t cnt,
-                         Acceptor&& reader);
+                         AcceptorInstOrRef&& acceptor);
 
-    template <seq_endpoint::acceptor::IsAcceptor<Elem> Acceptor>
-    constexpr void EraseAll(this meta::IsNonConstWithoutReference auto&& self,
-                            seq_cntr::Tag, Acceptor&& acceptor);
+    template <
+        seq_endpoint::acceptor::IsAcceptorInstOrRef<Elem> AcceptorInstOrRef>
+    constexpr void EraseAll(
+        this meta::IsNonConstTypeWithoutReference auto&& self, seq_cntr::Tag,
+        AcceptorInstOrRef&& acceptor);
 
     constexpr void CopyCursor(this Cntr const& self, seq_cntr::Tag,
                               Cursor const* src_cursor, Cursor* dst_cursor);

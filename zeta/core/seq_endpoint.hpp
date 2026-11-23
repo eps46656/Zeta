@@ -15,9 +15,9 @@ namespace acceptor {
 using Tag = meta::AutoValueWrapper<Kind::Acceptor>;
 
 template <typename Acceptor, typename Elem>
-concept IsAcceptor_ =
+concept IsAcceptor =
     requires(Acceptor& acceptor, Tag tag, ptrdiff_t elem_stride, size_t cnt) {
-        requires meta::IsNonConstObjectType<Acceptor>;
+        requires meta::IsNonQualType<Acceptor>;
 
         requires meta::IsNonConstObjectType<Elem>;
 
@@ -45,18 +45,27 @@ concept IsAcceptor_ =
 #pragma pop_macro("TransferCase")
     };
 
-template <typename Acceptor, typename Elem>
-concept IsAcceptor = IsAcceptor_<meta::RemoveReferenceFromType<Acceptor>, Elem>;
+template <typename T, typename Elem>
+concept IsAcceptorInst = IsAcceptor<meta::RemoveConst<T>, Elem>;
 
-template <typename Acceptor, typename Elem>
-concept IsAcceptorLike = IsAcceptor<meta::RemovePointer<Acceptor>, Elem>;
+template <typename T, typename Elem>
+concept IsAcceptorInstOrRef = IsAcceptor<meta::RemoveConstReference<T>, Elem>;
 
-template <typename Acceptor>
-constexpr decltype(auto) IsEnd(Acceptor&& acceptor);
+template <typename T, typename Elem>
+concept IsAcceptorRef =
+    meta::IsReferenceType<T> && IsAcceptorInstOrRef<T, Elem>;
 
-template <typename Acceptor, lifecycle::IsSrcStorageView SrcStorageView>
-constexpr decltype(auto) Transfer(Acceptor&& acceptor, SrcStorageView src,
-                                  ptrdiff_t src_elem_stride, size_t cnt);
+template <typename T, typename Elem>
+concept IsAcceptorLike = IsAcceptorInstOrRef<meta::RemovePointer<T>, Elem>;
+
+template <typename AcceptorInstOrRef>
+constexpr decltype(auto) IsEnd(AcceptorInstOrRef&& acceptor);
+
+template <typename AcceptorInstOrRef,
+          lifecycle::IsSrcStorageView SrcStorageView>
+constexpr decltype(auto) Transfer(AcceptorInstOrRef&& acceptor,
+                                  SrcStorageView src, ptrdiff_t src_elem_stride,
+                                  size_t cnt);
 
 struct EmptyAcceptor {
     static constexpr bool IsEnd(Tag);
@@ -74,9 +83,12 @@ struct BasicAcceptor {
                                      ptrdiff_t src_elem_stride, size_t cnt);
 };
 
-template <typename Acceptor>
-concept IsBasicAcceptor =
-    meta::IsSame<meta::RemoveConstVolatileReference<Acceptor>, BasicAcceptor>;
+template <typename T>
+concept IsBasicAcceptor = meta::IsSame<T, BasicAcceptor>;
+
+template <typename T>
+concept IsBasicAcceptorInstOrRef =
+    meta::IsSame<meta::RemoveConstReference<T>, BasicAcceptor>;
 
 using ArchetypeAcceptor = BasicAcceptor;
 
@@ -87,9 +99,9 @@ namespace provider {
 using Tag = meta::AutoValueWrapper<Kind::Provider>;
 
 template <typename Provider, typename Elem>
-concept IsProvider_ =
+concept IsProvider =
     requires(Provider& provider, Tag tag, ptrdiff_t elem_stride, size_t cnt) {
-        requires meta::IsNonConstObjectType<Provider>;
+        requires meta::IsNonQualType<Provider>;
 
         requires meta::IsObjectType<Elem>;
 
@@ -115,18 +127,27 @@ concept IsProvider_ =
 #pragma pop_macro("TransferCase")
     };
 
-template <typename Provider, typename Elem>
-concept IsProvider = IsProvider_<meta::RemoveReferenceFromType<Provider>, Elem>;
+template <typename T, typename Elem>
+concept IsProviderInst = IsProvider<meta::RemoveConst<T>, Elem>;
 
-template <typename Provider, typename Elem>
-concept IsProviderLike = IsProvider<meta::RemovePointer<Provider>, Elem>;
+template <typename T, typename Elem>
+concept IsProviderInstOrRef = IsProvider<meta::RemoveConstReference<T>, Elem>;
 
-template <typename Provider>
-constexpr decltype(auto) IsEnd(Provider&& provider);
+template <typename T, typename Elem>
+concept IsProviderRef =
+    meta::IsReferenceType<T> && IsProviderInstOrRef<T, Elem>;
 
-template <typename Provider, lifecycle::IsDstStorageView DstStorageView>
-constexpr decltype(auto) Transfer(Provider&& provider, DstStorageView dst,
-                                  ptrdiff_t dst_elem_stride, size_t cnt);
+template <typename T, typename Elem>
+concept IsProviderLike = IsProviderInstOrRef<meta::RemovePointer<T>, Elem>;
+
+template <typename ProviderInstOrRef>
+constexpr decltype(auto) IsEnd(ProviderInstOrRef&& provider);
+
+template <typename ProviderInstOrRef,
+          lifecycle::IsDstStorageView DstStorageView>
+constexpr decltype(auto) Transfer(ProviderInstOrRef&& provider,
+                                  DstStorageView dst, ptrdiff_t dst_elem_stride,
+                                  size_t cnt);
 
 struct EmptyProvider {
     static constexpr bool IsEnd(Tag);
@@ -144,8 +165,11 @@ struct BasicProvider {
 };
 
 template <typename Provider>
-concept IsBasicProvider =
-    meta::IsSame<meta::RemoveConstVolatileReference<Provider>, BasicProvider>;
+concept IsBasicProvider = meta::IsSame<Provider, BasicProvider>;
+
+template <typename ProviderInstOrRef>
+concept IsBasicProviderInstOrRef =
+    meta::IsSame<meta::RemoveQual<ProviderInstOrRef>, BasicProvider>;
 
 using ArchetypeProvider = BasicProvider;
 

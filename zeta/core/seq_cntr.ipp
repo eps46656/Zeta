@@ -25,22 +25,19 @@ namespace zeta::core {
                     << meta::EnumToUnderlying(capability::Kind::cap_name))) != \
      0)
 
-#pragma push_macro("Elem")
+#pragma push_macro("ElemOf")
 // NOLINTNEXTLINE(cppcoreguidelines-macro-usage)
-#define Elem(CntrType)                                                      \
-    zeta::core::meta::GetTypeWrapperType<                                   \
-        decltype(zeta::core::meta::RemoveConstVolatileReference<CntrType>:: \
-                     GetElemType(zeta::core::seq_cntr::Tag{},               \
-                                 zeta::core::meta::TypeWrapper<CntrType>{}))>
+#define ElemOf(CntrInstOrRef)                            \
+    zeta::core::meta::GetTypeWrapperType<                \
+        decltype(zeta::core::meta::RemoveConstReference< \
+                 CntrInstOrRef>::GetElemType(zeta::core::seq_cntr::Tag{}))>
 
-#pragma push_macro("Cursor")
+#pragma push_macro("CursorOf")
 // NOLINTNEXTLINE(cppcoreguidelines-macro-usage)
-#define Cursor(CntrType)                                                    \
-    zeta::core::meta::GetTypeWrapperType<                                   \
-        decltype(zeta::core::meta::RemoveConstVolatileReference<CntrType>:: \
-                     GetCursorType(                                         \
-                         zeta::core::seq_cntr::Tag{},                       \
-                         zeta::core::meta::TypeWrapper<CntrType>{}))>
+#define CursorOf(CntrInstOrRef)                          \
+    zeta::core::meta::GetTypeWrapperType<                \
+        decltype(zeta::core::meta::RemoveConstReference< \
+                 CntrInstOrRef>::GetCursorType(zeta::core::seq_cntr::Tag{}))>
 
 #pragma push_macro("CallMethod")
 // NOLINTNEXTLINE(cppcoreguidelines-macro-usage)
@@ -64,19 +61,21 @@ namespace zeta::core {
                                                                                \
     static_assert(true)
 
-template <seq_cntr::IsSeqCntrWithRightReference Cntr>
-constexpr void seq_cntr::CheckCapabilityFlags(Cntr&& cntr) {
+template <seq_cntr::IsSeqCntrInstOrRef CntrInstOrRef>
+constexpr void seq_cntr::CheckCapabilityFlags(CntrInstOrRef&& cntr) {
+    using CntrRef = CntrInstOrRef&&;
+
     constexpr capability::Flag se_cap_flag{ (
-        GetStaticEnabledCapabilityFlag)(meta::TypeWrapper<Cntr&&>{}) };
+        GetStaticEnabledCapabilityFlag)(meta::TypeWrapper<CntrRef>{}) };
 
     constexpr capability::Flag sd_cap_flag{ (
-        GetStaticDisabledCapabilityFlag)(meta::TypeWrapper<Cntr&&>{}) };
+        GetStaticDisabledCapabilityFlag)(meta::TypeWrapper<CntrRef>{}) };
 
     capability::Flag de_cap_flag{ (
-        GetDynamicEnabledCapabilityFlag)(meta::Forward<Cntr&&>(cntr)) };
+        GetDynamicEnabledCapabilityFlag)(static_cast<CntrRef>(cntr)) };
 
     capability::Flag dd_cap_flag{ (
-        GetDynamicDisabledCapabilityFlag)(meta::Forward<Cntr&&>(cntr)) };
+        GetDynamicDisabledCapabilityFlag)(static_cast<CntrRef>(cntr)) };
 
     static_assert(
         quad_cap_sys::CheckFlags(capability::config, se_cap_flag, sd_cap_flag));
@@ -87,302 +86,332 @@ constexpr void seq_cntr::CheckCapabilityFlags(Cntr&& cntr) {
 }
 
 template <seq_cntr::IsSeqCntr Cntr>
-constexpr seq_cntr::capability::Flag seq_cntr::GetStaticEnabledCapabilityFlag(
-    meta::TypeWrapper<Cntr>) {
-    return meta::RemoveReferenceFromType<Cntr>::GetStaticEnabledCapabilityFlag(
-        Tag{}, meta::TypeWrapper<Cntr>{});
+constexpr meta::TypeWrapper<ElemOf(Cntr)> seq_cntr::GetElemType() {
+    return meta::RemoveConstVolatileReference<Cntr>::GetElemType(Tag{});
 }
 
 template <seq_cntr::IsSeqCntr Cntr>
-constexpr seq_cntr::capability::Flag seq_cntr::GetStaticDisabledCapabilityFlag(
-    meta::TypeWrapper<Cntr>) {
-    return meta::RemoveReferenceFromType<Cntr>::GetStaticDisabledCapabilityFlag(
-        Tag{}, meta::TypeWrapper<Cntr>{});
+constexpr meta::TypeWrapper<CursorOf(Cntr)> seq_cntr::GetCursorType() {
+    return meta::RemoveConstVolatileReference<Cntr>::GetCursorType(Tag{});
 }
 
-template <seq_cntr::IsSeqCntrWithRightReference Cntr>
+template <seq_cntr::IsSeqCntrRef CntrRef>
+constexpr seq_cntr::capability::Flag seq_cntr::GetStaticEnabledCapabilityFlag(
+    meta::TypeWrapper<CntrRef>) {
+    return meta::RemoveConstReference<CntrRef>::GetStaticEnabledCapabilityFlag(
+        Tag{}, meta::TypeWrapper<CntrRef>{});
+}
+
+template <seq_cntr::IsSeqCntrRef CntrRef>
+constexpr seq_cntr::capability::Flag seq_cntr::GetStaticDisabledCapabilityFlag(
+    meta::TypeWrapper<CntrRef>) {
+    return meta::RemoveConstReference<CntrRef>::GetStaticDisabledCapabilityFlag(
+        Tag{}, meta::TypeWrapper<CntrRef>{});
+}
+
+template <seq_cntr::IsSeqCntrInstOrRef CntrInstOrRef>
 constexpr seq_cntr::capability::Flag seq_cntr::GetDynamicEnabledCapabilityFlag(
-    Cntr&& cntr) {
+    CntrInstOrRef&& cntr) {
     return cntr.GetDynamicEnabledCapabilityFlag(Tag{});
 }
 
-template <seq_cntr::IsSeqCntrWithRightReference Cntr>
+template <seq_cntr::IsSeqCntrInstOrRef CntrInstOrRef>
 constexpr seq_cntr::capability::Flag seq_cntr::GetDynamicDisabledCapabilityFlag(
-    Cntr&& cntr) {
+    CntrInstOrRef&& cntr) {
     return cntr.GetDynamicDisabledCapabilityFlag(Tag{});
 }
 
-template <seq_cntr::IsSeqCntrWithRightReference Cntr>
-constexpr meta::TypeWrapper<Elem(Cntr)> seq_cntr::GetElemType(
-    meta::TypeWrapper<Cntr>) {
-    return meta::RemoveConstVolatileReference<Cntr>::GetElemType(
-        Tag{}, meta::TypeWrapper<Cntr>{});
-}
-
-template <seq_cntr::IsSeqCntrWithRightReference Cntr>
-constexpr meta::TypeWrapper<Cursor(Cntr)> seq_cntr::GetCursorType(
-    meta::TypeWrapper<Cntr>) {
-    return meta::RemoveConstVolatileReference<Cntr>::GetCursorType(
-        Tag{}, meta::TypeWrapper<Cntr>{});
-}
-
-template <seq_cntr::IsSeqCntrWithRightReference Cntr>
-constexpr void* seq_cntr::GetReferedInstPtr(Cntr&& cntr) {
+template <seq_cntr::IsSeqCntrInstOrRef CntrInstOrRef>
+constexpr void* seq_cntr::GetReferedInstPtr(CntrInstOrRef&& cntr) {
     return cntr.GetReferedInstPtr(Tag{});
 }
 
-template <seq_cntr::IsSeqCntrWithRightReference Cntr>
-constexpr size_t seq_cntr::GetElemCnt(Cntr&& cntr) {
-    CallMethod(Cntr&&, GetElemCnt, GetElemCnt);
+template <seq_cntr::IsSeqCntrInstOrRef CntrInstOrRef>
+constexpr size_t seq_cntr::GetElemCnt(CntrInstOrRef&& cntr) {
+    CallMethod(CntrInstOrRef&&, GetElemCnt, GetElemCnt);
 }
 
-template <seq_cntr::IsSeqCntrWithRightReference Cntr>
-constexpr size_t seq_cntr::GetMaxElemCnt(Cntr&& cntr) {
-    CallMethod(Cntr&&, GetMaxElemCnt, GetMaxElemCnt);
+template <seq_cntr::IsSeqCntrInstOrRef CntrInstOrRef>
+constexpr size_t seq_cntr::GetMaxElemCnt(CntrInstOrRef&& cntr) {
+    CallMethod(CntrInstOrRef&&, GetMaxElemCnt, GetMaxElemCnt);
 }
 
-template <seq_cntr::IsSeqCntrWithRightReference Cntr>
-constexpr decltype(auto) seq_cntr::GetLBCursor(Cntr&& cntr,
-                                               Cursor(Cntr&&) * dst_cursor) {
-    CallMethod(Cntr&&, GetLBCursor, GetLBCursor, dst_cursor);
+template <seq_cntr::IsSeqCntrInstOrRef CntrInstOrRef>
+constexpr decltype(auto) seq_cntr::GetLBCursor(CntrInstOrRef&& cntr,
+                                               CursorOf(CntrInstOrRef&&) *
+                                                   dst_cursor) {
+    CallMethod(CntrInstOrRef&&, GetLBCursor, GetLBCursor, dst_cursor);
 }
 
-template <seq_cntr::IsSeqCntrWithRightReference Cntr>
-constexpr decltype(auto) seq_cntr::GetRBCursor(Cntr&& cntr,
-                                               Cursor(Cntr&&) * dst_cursor) {
-    CallMethod(Cntr&&, GetRBCursor, GetRBCursor, dst_cursor);
+template <seq_cntr::IsSeqCntrInstOrRef CntrInstOrRef>
+constexpr decltype(auto) seq_cntr::GetRBCursor(CntrInstOrRef&& cntr,
+                                               CursorOf(CntrInstOrRef&&) *
+                                                   dst_cursor) {
+    CallMethod(CntrInstOrRef&&, GetRBCursor, GetRBCursor, dst_cursor);
 }
 
-template <seq_cntr::IsSeqCntrWithRightReference Cntr>
+template <seq_cntr::IsSeqCntrInstOrRef CntrInstOrRef>
 constexpr decltype(auto) seq_cntr::PeekL(
-    Cntr&& cntr, Cursor(Cntr&&) * dst_cursor,
-    resolving::Packet<meta::RemoveConst<Elem(Cntr&&)>,
-                      meta::RemoveConst<Elem(Cntr&&)>>* resolving_packet) {
-    CallMethod(Cntr&&, PeekL, PeekL, dst_cursor, resolving_packet);
+    CntrInstOrRef&& cntr, CursorOf(CntrInstOrRef&&) * dst_cursor,
+    resolving::Packet<ElemOf(CntrInstOrRef&&), ElemOf(CntrInstOrRef&&)>*
+        resolving_packet) {
+    CallMethod(CntrInstOrRef&&, PeekL, PeekL, dst_cursor, resolving_packet);
 }
 
-template <seq_cntr::IsSeqCntrWithRightReference Cntr>
+template <seq_cntr::IsSeqCntrInstOrRef CntrInstOrRef>
 constexpr decltype(auto) seq_cntr::PeekR(
-    Cntr&& cntr, Cursor(Cntr&&) * dst_cursor,
-    resolving::Packet<meta::RemoveConst<Elem(Cntr&&)>,
-                      meta::RemoveConst<Elem(Cntr&&)>>* resolving_packet) {
-    CallMethod(Cntr&&, PeekR, PeekR, dst_cursor, resolving_packet);
+    CntrInstOrRef&& cntr, CursorOf(CntrInstOrRef&&) * dst_cursor,
+    resolving::Packet<ElemOf(CntrInstOrRef&&), ElemOf(CntrInstOrRef&&)>*
+        resolving_packet) {
+    CallMethod(CntrInstOrRef&&, PeekR, PeekR, dst_cursor, resolving_packet);
 }
 
-template <seq_cntr::IsSeqCntrWithRightReference Cntr>
+template <seq_cntr::IsSeqCntrInstOrRef CntrInstOrRef>
 constexpr decltype(auto) seq_cntr::Refer(
-    Cntr&& cntr, size_t idx, Cursor(Cntr&&) * dst_cursor,
-    resolving::Packet<meta::RemoveConst<Elem(Cntr&&)>,
-                      meta::RemoveConst<Elem(Cntr&&)>>* resolving_packet) {
-    CallMethod(Cntr&&, Refer, Refer, idx, dst_cursor, resolving_packet);
+    CntrInstOrRef&& cntr, size_t idx, CursorOf(CntrInstOrRef&&) * dst_cursor,
+    resolving::Packet<ElemOf(CntrInstOrRef&&), ElemOf(CntrInstOrRef&&)>*
+        resolving_packet) {
+    CallMethod(CntrInstOrRef&&, Refer, Refer, idx, dst_cursor,
+               resolving_packet);
 }
 
-template <seq_cntr::IsSeqCntrWithRightReference Cntr>
+template <seq_cntr::IsSeqCntrInstOrRef CntrInstOrRef>
 constexpr decltype(auto) seq_cntr::Derefer(
-    Cntr&& cntr, Cursor(Cntr&&) * pos_cursor,
-    resolving::Packet<meta::RemoveConst<Elem(Cntr&&)>,
-                      meta::RemoveConst<Elem(Cntr&&)>>* resolving_packet) {
+    CntrInstOrRef&& cntr, CursorOf(CntrInstOrRef&&) * pos_cursor,
+    resolving::Packet<ElemOf(CntrInstOrRef&&), ElemOf(CntrInstOrRef&&)>*
+        resolving_packet) {
     ZETA_Core_DebugUtils_Diag_PromiseAssert(pos_cursor != nullptr);
 
-    CallMethod(Cntr&&, Derefer, Derefer, pos_cursor, resolving_packet);
+    CallMethod(CntrInstOrRef&&, Derefer, Derefer, pos_cursor, resolving_packet);
 }
 
-template <seq_cntr::IsSeqCntrWithRightReference Cntr,
-          seq_endpoint::acceptor::IsAcceptor<Elem(Cntr&&)> Acceptor>
+template <seq_cntr::IsSeqCntrInstOrRef CntrInstOrRef,
+          seq_endpoint::acceptor::IsAcceptorInstOrRef<ElemOf(CntrInstOrRef&&)>
+              AcceptorInstOrRef>
 constexpr decltype(auto) seq_cntr::Read(
-    Cntr&& cntr, Cursor(Cntr&&) * pos_cursor, size_t cnt,
-    Acceptor&& acceptor,  // NOLINT(cppcoreguidelines-missing-std-forward)
-    Cursor(Cntr&&) * dst_cursor) {
+    CntrInstOrRef&& cntr, CursorOf(CntrInstOrRef&&) * pos_cursor, size_t cnt,
+    AcceptorInstOrRef&&
+        acceptor,  // NOLINT(cppcoreguidelines-missing-std-forward)
+    CursorOf(CntrInstOrRef&&) * dst_cursor) {
     ZETA_Core_DebugUtils_Diag_PromiseAssert(pos_cursor != nullptr);
 
-    CallMethod(Cntr&&, Read, Read, pos_cursor, cnt, acceptor, dst_cursor);
-}
-
-template <seq_cntr::IsSeqCntrWithRightReference Cntr,
-          seq_endpoint::provider::IsProvider<Elem(Cntr&&)> Provider>
-constexpr decltype(auto) seq_cntr::Write(
-    Cntr&& cntr, Cursor(Cntr&&) * pos_cursor, size_t cnt,
-    Provider&& provider,  // NOLINT(cppcoreguidelines-missing-std-forward)
-    Cursor(Cntr&&) * dst_cursor) {
-    ZETA_Core_DebugUtils_Diag_PromiseAssert(pos_cursor != nullptr);
-
-    CallMethod(Cntr&&, Write, Write, pos_cursor, cnt, provider, dst_cursor);
-}
-
-template <seq_cntr::IsSeqCntrWithRightReference Cntr,
-          seq_endpoint::acceptor::IsAcceptor<Elem(Cntr&&)> Acceptor>
-constexpr decltype(auto) seq_cntr::ReadWrite(
-    Cntr&& cntr, Cursor(Cntr&&) * pos_cursor, size_t cnt,
-    Acceptor&& acceptor,  // NOLINT(cppcoreguidelines-missing-std-forward)
-    Cursor(Cntr&&) * dst_cursor) {
-    ZETA_Core_DebugUtils_Diag_PromiseAssert(pos_cursor != nullptr);
-
-    CallMethod(Cntr&&, ReadWrite, ReadWrite, pos_cursor, cnt, acceptor,
+    CallMethod(CntrInstOrRef&&, Read, Read, pos_cursor, cnt, acceptor,
                dst_cursor);
 }
 
-template <seq_cntr::IsSeqCntrWithRightReference Cntr,
-          seq_endpoint::provider::IsProvider<Elem(Cntr&&)> Provider>
-constexpr decltype(auto) seq_cntr::PushL(
-    Cntr&& cntr, size_t cnt,
-    Provider&& provider,  // NOLINT(cppcoreguidelines-missing-std-forward)
-    Cursor(Cntr&&) * dst_beg_cursor, Cursor(Cntr&&) * dst_end_cursor) {
-    ZETA_Core_DebugUtils_Diag_PromiseAssert(dst_beg_cursor == nullptr ||
-                                            dst_end_cursor == nullptr ||
-                                            dst_beg_cursor != dst_end_cursor);
-
-    CallMethod(Cntr&&, PushL, PushL, cnt, provider, dst_beg_cursor,
-               dst_end_cursor);
-}
-
-template <seq_cntr::IsSeqCntrWithRightReference Cntr,
-          seq_endpoint::provider::IsProvider<Elem(Cntr&&)> Provider>
-constexpr decltype(auto) seq_cntr::PushR(
-    Cntr&& cntr, size_t cnt,
-    Provider&& provider,  // NOLINT(cppcoreguidelines-missing-std-forward)
-    Cursor(Cntr&&) * dst_beg_cursor, Cursor(Cntr&&) * dst_end_cursor) {
-    ZETA_Core_DebugUtils_Diag_PromiseAssert(dst_beg_cursor == nullptr ||
-                                            dst_end_cursor == nullptr ||
-                                            dst_beg_cursor != dst_end_cursor);
-
-    CallMethod(Cntr&&, PushR, PushR, cnt, provider, dst_beg_cursor,
-               dst_end_cursor);
-}
-
-template <seq_cntr::IsSeqCntrWithRightReference Cntr,
-          seq_endpoint::provider::IsProvider<Elem(Cntr&&)> Provider>
-constexpr decltype(auto) seq_cntr::Insert(
-    Cntr&& cntr, Cursor(Cntr&&) * pos_cursor, size_t cnt,
-    Provider&& provider,  // NOLINT(cppcoreguidelines-missing-std-forward)
-    Cursor(Cntr&&) * dst_cursor) {
+template <seq_cntr::IsSeqCntrInstOrRef CntrInstOrRef,
+          seq_endpoint::provider::IsProviderInstOrRef<ElemOf(CntrInstOrRef&&)>
+              ProviderInstOrRef>
+constexpr decltype(auto) seq_cntr::Write(
+    CntrInstOrRef&& cntr, CursorOf(CntrInstOrRef&&) * pos_cursor, size_t cnt,
+    ProviderInstOrRef&&
+        provider,  // NOLINT(cppcoreguidelines-missing-std-forward)
+    CursorOf(CntrInstOrRef&&) * dst_cursor) {
     ZETA_Core_DebugUtils_Diag_PromiseAssert(pos_cursor != nullptr);
 
-    CallMethod(Cntr&&, Insert, Insert, pos_cursor, cnt, provider, dst_cursor);
+    CallMethod(CntrInstOrRef&&, Write, Write, pos_cursor, cnt, provider,
+               dst_cursor);
 }
 
-template <seq_cntr::IsSeqCntrWithRightReference Cntr,
-          seq_endpoint::acceptor::IsAcceptor<Elem(Cntr&&)> Acceptor>
+template <seq_cntr::IsSeqCntrInstOrRef CntrInstOrRef,
+          seq_endpoint::acceptor::IsAcceptorInstOrRef<ElemOf(CntrInstOrRef&&)>
+              AcceptorInstOrRef>
+constexpr decltype(auto) seq_cntr::ReadWrite(
+    CntrInstOrRef&& cntr, CursorOf(CntrInstOrRef&&) * pos_cursor, size_t cnt,
+    AcceptorInstOrRef&&
+        acceptor,  // NOLINT(cppcoreguidelines-missing-std-forward)
+    CursorOf(CntrInstOrRef&&) * dst_cursor) {
+    ZETA_Core_DebugUtils_Diag_PromiseAssert(pos_cursor != nullptr);
+
+    CallMethod(CntrInstOrRef&&, ReadWrite, ReadWrite, pos_cursor, cnt, acceptor,
+               dst_cursor);
+}
+
+template <seq_cntr::IsSeqCntrInstOrRef CntrInstOrRef,
+          seq_endpoint::provider::IsProviderInstOrRef<ElemOf(CntrInstOrRef&&)>
+              ProviderInstOrRef>
+constexpr decltype(auto) seq_cntr::PushL(
+    CntrInstOrRef&& cntr, size_t cnt,
+    ProviderInstOrRef&&
+        provider,  // NOLINT(cppcoreguidelines-missing-std-forward)
+    CursorOf(CntrInstOrRef&&) * dst_beg_cursor,
+    CursorOf(CntrInstOrRef&&) * dst_end_cursor) {
+    ZETA_Core_DebugUtils_Diag_PromiseAssert(dst_beg_cursor == nullptr ||
+                                            dst_end_cursor == nullptr ||
+                                            dst_beg_cursor != dst_end_cursor);
+
+    CallMethod(CntrInstOrRef&&, PushL, PushL, cnt, provider, dst_beg_cursor,
+               dst_end_cursor);
+}
+
+template <seq_cntr::IsSeqCntrInstOrRef CntrInstOrRef,
+          seq_endpoint::provider::IsProviderInstOrRef<ElemOf(CntrInstOrRef&&)>
+              ProviderInstOrRef>
+constexpr decltype(auto) seq_cntr::PushR(
+    CntrInstOrRef&& cntr, size_t cnt,
+    ProviderInstOrRef&&
+        provider,  // NOLINT(cppcoreguidelines-missing-std-forward)
+    CursorOf(CntrInstOrRef&&) * dst_beg_cursor,
+    CursorOf(CntrInstOrRef&&) * dst_end_cursor) {
+    ZETA_Core_DebugUtils_Diag_PromiseAssert(dst_beg_cursor == nullptr ||
+                                            dst_end_cursor == nullptr ||
+                                            dst_beg_cursor != dst_end_cursor);
+
+    CallMethod(CntrInstOrRef&&, PushR, PushR, cnt, provider, dst_beg_cursor,
+               dst_end_cursor);
+}
+
+template <seq_cntr::IsSeqCntrInstOrRef CntrInstOrRef,
+          seq_endpoint::provider::IsProviderInstOrRef<ElemOf(CntrInstOrRef&&)>
+              ProviderInstOrRef>
+constexpr decltype(auto) seq_cntr::Insert(
+    CntrInstOrRef&& cntr, CursorOf(CntrInstOrRef&&) * pos_cursor, size_t cnt,
+    ProviderInstOrRef&&
+        provider,  // NOLINT(cppcoreguidelines-missing-std-forward)
+    CursorOf(CntrInstOrRef&&) * dst_cursor) {
+    ZETA_Core_DebugUtils_Diag_PromiseAssert(pos_cursor != nullptr);
+
+    CallMethod(CntrInstOrRef&&, Insert, Insert, pos_cursor, cnt, provider,
+               dst_cursor);
+}
+
+template <seq_cntr::IsSeqCntrInstOrRef CntrInstOrRef,
+          seq_endpoint::acceptor::IsAcceptorInstOrRef<ElemOf(CntrInstOrRef&&)>
+              AcceptorInstOrRef>
 constexpr decltype(auto) seq_cntr::PopL(
-    Cntr&& cntr, size_t cnt,
-    Acceptor&& acceptor,  // NOLINT(cppcoreguidelines-missing-std-forward)
-    Cursor(Cntr&&) * dst_cursor) {
-    CallMethod(Cntr&&, PopL, PopL, cnt, acceptor, dst_cursor);
+    CntrInstOrRef&& cntr, size_t cnt,
+    AcceptorInstOrRef&&
+        acceptor,  // NOLINT(cppcoreguidelines-missing-std-forward)
+    CursorOf(CntrInstOrRef&&) * dst_cursor) {
+    CallMethod(CntrInstOrRef&&, PopL, PopL, cnt, acceptor, dst_cursor);
 }
 
-template <seq_cntr::IsSeqCntrWithRightReference Cntr,
-          seq_endpoint::acceptor::IsAcceptor<Elem(Cntr&&)> Acceptor>
+template <seq_cntr::IsSeqCntrInstOrRef CntrInstOrRef,
+          seq_endpoint::acceptor::IsAcceptorInstOrRef<ElemOf(CntrInstOrRef&&)>
+              AcceptorInstOrRef>
 constexpr decltype(auto) seq_cntr::PopR(
-    Cntr&& cntr, size_t cnt,
-    Acceptor&& acceptor,  // NOLINT(cppcoreguidelines-missing-std-forward)
-    Cursor(Cntr&&) * dst_cursor) {
-    CallMethod(Cntr&&, PopR, PopR, cnt, acceptor, dst_cursor);
+    CntrInstOrRef&& cntr, size_t cnt,
+    AcceptorInstOrRef&&
+        acceptor,  // NOLINT(cppcoreguidelines-missing-std-forward)
+    CursorOf(CntrInstOrRef&&) * dst_cursor) {
+    CallMethod(CntrInstOrRef&&, PopR, PopR, cnt, acceptor, dst_cursor);
 }
 
-template <seq_cntr::IsSeqCntrWithRightReference Cntr,
-          seq_endpoint::acceptor::IsAcceptor<Elem(Cntr&&)> Acceptor>
+template <seq_cntr::IsSeqCntrInstOrRef CntrInstOrRef,
+          seq_endpoint::acceptor::IsAcceptorInstOrRef<ElemOf(CntrInstOrRef&&)>
+              AcceptorInstOrRef>
 constexpr decltype(auto) seq_cntr::Erase(
-    Cntr&& cntr, Cursor(Cntr&&) * pos_cursor, size_t cnt,
-    Acceptor&& acceptor  // NOLINT(cppcoreguidelines-missing-std-forward)
+    CntrInstOrRef&& cntr, CursorOf(CntrInstOrRef&&) * pos_cursor, size_t cnt,
+    AcceptorInstOrRef&&
+        acceptor  // NOLINT(cppcoreguidelines-missing-std-forward)
 ) {
     ZETA_Core_DebugUtils_Diag_PromiseAssert(pos_cursor != nullptr);
 
-    CallMethod(Cntr&&, Erase, Erase, pos_cursor, cnt, acceptor);
+    CallMethod(CntrInstOrRef&&, Erase, Erase, pos_cursor, cnt, acceptor);
 }
 
-template <seq_cntr::IsSeqCntrWithRightReference Cntr,
-          seq_endpoint::acceptor::IsAcceptor<Elem(Cntr&&)> Acceptor>
-constexpr decltype(auto) seq_cntr::EraseAll(Cntr&& cntr, Acceptor&& acceptor) {
-    CallMethod(Cntr&&, EraseAll, EraseAll, acceptor);
+template <seq_cntr::IsSeqCntrInstOrRef CntrInstOrRef,
+          seq_endpoint::acceptor::IsAcceptorInstOrRef<ElemOf(CntrInstOrRef&&)>
+              AcceptorInstOrRef>
+constexpr decltype(auto) seq_cntr::EraseAll(CntrInstOrRef&& cntr,
+                                            AcceptorInstOrRef&& acceptor) {
+    CallMethod(CntrInstOrRef&&, EraseAll, EraseAll, acceptor);
 }
 
-template <seq_cntr::IsSeqCntrWithRightReference Cntr>
-constexpr decltype(auto) seq_cntr::CopyCursor(Cntr&& cntr,
-                                              Cursor(Cntr&&) * src_cursor,
-                                              Cursor(Cntr&&) * dst_cursor) {
+template <seq_cntr::IsSeqCntrInstOrRef CntrInstOrRef>
+constexpr decltype(auto) seq_cntr::CopyCursor(
+    CntrInstOrRef&& cntr, CursorOf(CntrInstOrRef&&) * src_cursor,
+    CursorOf(CntrInstOrRef&&) * dst_cursor) {
     ZETA_Core_DebugUtils_Diag_PromiseAssert(src_cursor != nullptr);
     ZETA_Core_DebugUtils_Diag_PromiseAssert(dst_cursor != nullptr);
 
-    CallMethod(Cntr&&, CopyCursor, CopyCursor, src_cursor, dst_cursor);
+    CallMethod(CntrInstOrRef&&, CopyCursor, CopyCursor, src_cursor, dst_cursor);
 }
 
-template <seq_cntr::IsSeqCntrWithRightReference Cntr>
-constexpr bool seq_cntr::AreEqualCursor(Cntr&& cntr, Cursor(Cntr&&) * cursor_a,
-                                        Cursor(Cntr&&) * cursor_b) {
+template <seq_cntr::IsSeqCntrInstOrRef CntrInstOrRef>
+constexpr bool seq_cntr::AreEqualCursor(CntrInstOrRef&& cntr,
+                                        CursorOf(CntrInstOrRef&&) * cursor_a,
+                                        CursorOf(CntrInstOrRef&&) * cursor_b) {
     ZETA_Core_DebugUtils_Diag_PromiseAssert(cursor_a != nullptr);
     ZETA_Core_DebugUtils_Diag_PromiseAssert(cursor_b != nullptr);
 
-    CallMethod(Cntr&&, AreEqualCursor, AreEqualCursor, cursor_a, cursor_b);
+    CallMethod(CntrInstOrRef&&, AreEqualCursor, AreEqualCursor, cursor_a,
+               cursor_b);
 }
 
-template <seq_cntr::IsSeqCntrWithRightReference Cntr>
+template <seq_cntr::IsSeqCntrInstOrRef CntrInstOrRef>
 constexpr comparison::Ordering seq_cntr::CompareCursor(
-    Cntr&& cntr, Cursor(Cntr&&) * cursor_a, Cursor(Cntr&&) * cursor_b) {
+    CntrInstOrRef&& cntr, CursorOf(CntrInstOrRef&&) * cursor_a,
+    CursorOf(CntrInstOrRef&&) * cursor_b) {
     ZETA_Core_DebugUtils_Diag_PromiseAssert(cursor_a != nullptr);
     ZETA_Core_DebugUtils_Diag_PromiseAssert(cursor_b != nullptr);
 
-    CallMethod(Cntr&&, CompareCursor, CompareCursor, cursor_a, cursor_b);
+    CallMethod(CntrInstOrRef&&, CompareCursor, CompareCursor, cursor_a,
+               cursor_b);
 }
 
-template <seq_cntr::IsSeqCntrWithRightReference Cntr>
-constexpr size_t seq_cntr::GetCursorDist(Cntr&& cntr, Cursor(Cntr&&) * cursor_a,
-                                         Cursor(Cntr&&) * cursor_b) {
+template <seq_cntr::IsSeqCntrInstOrRef CntrInstOrRef>
+constexpr size_t seq_cntr::GetCursorDist(CntrInstOrRef&& cntr,
+                                         CursorOf(CntrInstOrRef&&) * cursor_a,
+                                         CursorOf(CntrInstOrRef&&) * cursor_b) {
     ZETA_Core_DebugUtils_Diag_PromiseAssert(cursor_a != nullptr);
     ZETA_Core_DebugUtils_Diag_PromiseAssert(cursor_b != nullptr);
 
-    CallMethod(Cntr&&, GetCursorDist, GetCursorDist, cursor_a, cursor_b);
+    CallMethod(CntrInstOrRef&&, GetCursorDist, GetCursorDist, cursor_a,
+               cursor_b);
 }
 
-template <seq_cntr::IsSeqCntrWithRightReference Cntr>
-constexpr size_t seq_cntr::GetCursorIdx(Cntr&& cntr, Cursor(Cntr&&) * cursor) {
+template <seq_cntr::IsSeqCntrInstOrRef CntrInstOrRef>
+constexpr size_t seq_cntr::GetCursorIdx(CntrInstOrRef&& cntr,
+                                        CursorOf(CntrInstOrRef&&) * cursor) {
     ZETA_Core_DebugUtils_Diag_PromiseAssert(cursor != nullptr);
 
-    CallMethod(Cntr&&, GetCursorIdx, GetCursorIdx, cursor);
+    CallMethod(CntrInstOrRef&&, GetCursorIdx, GetCursorIdx, cursor);
 }
 
-template <seq_cntr::IsSeqCntrWithRightReference Cntr>
-constexpr decltype(auto) seq_cntr::CursorStepL(Cntr&& cntr,
-                                               Cursor(Cntr&&) * cursor) {
+template <seq_cntr::IsSeqCntrInstOrRef CntrInstOrRef>
+constexpr decltype(auto) seq_cntr::CursorStepL(CntrInstOrRef&& cntr,
+                                               CursorOf(CntrInstOrRef&&) *
+                                                   cursor) {
     ZETA_Core_DebugUtils_Diag_PromiseAssert(cursor != nullptr);
 
-    CallMethod(Cntr&&, CursorStepL, CursorStepL, cursor);
+    CallMethod(CntrInstOrRef&&, CursorStepL, CursorStepL, cursor);
 }
 
-template <seq_cntr::IsSeqCntrWithRightReference Cntr>
-constexpr decltype(auto) seq_cntr::CursorStepR(Cntr&& cntr,
-                                               Cursor(Cntr&&) * cursor) {
+template <seq_cntr::IsSeqCntrInstOrRef CntrInstOrRef>
+constexpr decltype(auto) seq_cntr::CursorStepR(CntrInstOrRef&& cntr,
+                                               CursorOf(CntrInstOrRef&&) *
+                                                   cursor) {
     ZETA_Core_DebugUtils_Diag_PromiseAssert(cursor != nullptr);
 
-    CallMethod(Cntr&&, CursorStepR, CursorStepR, cursor);
+    CallMethod(CntrInstOrRef&&, CursorStepR, CursorStepR, cursor);
 }
 
-template <seq_cntr::IsSeqCntrWithRightReference Cntr>
-constexpr decltype(auto) seq_cntr::CursorAdvanceL(Cntr&& cntr,
-                                                  Cursor(Cntr&&) * cursor,
-                                                  size_t step) {
+template <seq_cntr::IsSeqCntrInstOrRef CntrInstOrRef>
+constexpr decltype(auto) seq_cntr::CursorAdvanceL(
+    CntrInstOrRef&& cntr, CursorOf(CntrInstOrRef&&) * cursor, size_t step) {
     ZETA_Core_DebugUtils_Diag_PromiseAssert(cursor != nullptr);
 
-    CallMethod(Cntr&&, CursorAdvanceL, CursorAdvanceL, cursor, step);
+    CallMethod(CntrInstOrRef&&, CursorAdvanceL, CursorAdvanceL, cursor, step);
 }
 
-template <seq_cntr::IsSeqCntrWithRightReference Cntr>
-constexpr decltype(auto) seq_cntr::CursorAdvanceR(Cntr&& cntr,
-                                                  Cursor(Cntr&&) * cursor,
-                                                  size_t step) {
+template <seq_cntr::IsSeqCntrInstOrRef CntrInstOrRef>
+constexpr decltype(auto) seq_cntr::CursorAdvanceR(
+    CntrInstOrRef&& cntr, CursorOf(CntrInstOrRef&&) * cursor, size_t step) {
     ZETA_Core_DebugUtils_Diag_PromiseAssert(cursor != nullptr);
 
-    CallMethod(Cntr&&, CursorAdvanceR, CursorAdvanceR, cursor, step);
+    CallMethod(CntrInstOrRef&&, CursorAdvanceR, CursorAdvanceR, cursor, step);
 }
 
 #pragma pop_macro("CallMethod")
 
 namespace seq_cntr::detail {
 
-template <seq_cntr::IsSeqCntr Cntr>
-constexpr VTable<Elem(Cntr)> BuildVTable_() {
-#pragma push_macro("CntrRef")
-#define CntrRef          \
-    static_cast<Cntr&&>( \
-        *static_cast<meta::RemoveReferenceFromType<Cntr>*>(cntr))
+template <IsSeqCntrRef CntrRef>
+constexpr VTable<ElemOf(CntrRef)> BuildVTable_() {
+#pragma push_macro("cntr_ref")
+#define cntr_ref \
+    static_cast<CntrRef>(*static_cast<meta::RemoveQual<CntrRef>*>(cntr))
 
 #pragma push_macro("LoadRealCursor")
 // NOLINTNEXTLINE(cppcoreguidelines-macro-usage)
@@ -391,21 +420,21 @@ constexpr VTable<Elem(Cntr)> BuildVTable_() {
         ZETA_Core_DebugUtils_Diag_PromiseAssert(cursor_name != nullptr); \
     }                                                                    \
                                                                          \
-    alignas(Cursor(Cntr)) unsigned char                                  \
-        real_##cursor_name##_storage[sizeof(Cursor(Cntr))];              \
+    alignas(CursorOf(CntrRef)) unsigned char                             \
+        real_##cursor_name##_storage[sizeof(CursorOf(CntrRef))];         \
                                                                          \
-    Cursor(Cntr) * real_##cursor_name;                                   \
+    CursorOf(CntrRef) * real_##cursor_name;                              \
                                                                          \
     if constexpr (!allow_null) {                                         \
-        real_##cursor_name = reinterpret_cast<Cursor(Cntr)*>(            \
+        real_##cursor_name = reinterpret_cast<CursorOf(CntrRef)*>(       \
             new (real_##cursor_name##_storage)                           \
-                Cursor(Cntr){ meta::Move(*cursor_name) });               \
+                CursorOf(CntrRef){ meta::Move(*cursor_name) });          \
     } else if (cursor_name == nullptr) {                                 \
         real_##cursor_name = nullptr;                                    \
     } else {                                                             \
-        real_##cursor_name = reinterpret_cast<Cursor(Cntr)*>(            \
+        real_##cursor_name = reinterpret_cast<CursorOf(CntrRef)*>(       \
             new (real_##cursor_name##_storage)                           \
-                Cursor(Cntr){ meta::Move(*cursor_name) });               \
+                CursorOf(CntrRef){ meta::Move(*cursor_name) });          \
     }                                                                    \
     static_assert(true)
 
@@ -421,26 +450,27 @@ constexpr VTable<Elem(Cntr)> BuildVTable_() {
 
 #pragma push_macro("LoadTwoRealCursor_PosDst")
 // NOLINTNEXTLINE(cppcoreguidelines-macro-usage)
-#define LoadTwoRealCursor_PosDst(cursor_name_a, cursor_name_b)                 \
-    ZETA_Core_DebugUtils_Diag_PromiseAssert(cursor_name_a != nullptr);         \
-                                                                               \
-    Cursor(Cntr) real_##cursor_name_a##_storage{ meta::Move(*cursor_name_a) }; \
-    alignas(Cursor(Cntr)) unsigned char                                        \
-        real_##cursor_name_b##_storage[sizeof(Cursor(Cntr))];                  \
-                                                                               \
-    Cursor(Cntr) * real_##cursor_name_a;                                       \
-    Cursor(Cntr) * real_##cursor_name_b;                                       \
-                                                                               \
-    real_##cursor_name_a = &real_##cursor_name_a##_storage;                    \
-                                                                               \
-    if (cursor_name_b == nullptr) {                                            \
-        real_##cursor_name_b = nullptr;                                        \
-    } else if (cursor_name_a == cursor_name_b) {                               \
-        real_##cursor_name_b = real_##cursor_name_a;                           \
-    } else {                                                                   \
-        real_##cursor_name_b = reinterpret_cast<Cursor(Cntr)*>(                \
-            new (real_##cursor_name_b##_storage) Cursor(Cntr){});              \
-    }                                                                          \
+#define LoadTwoRealCursor_PosDst(cursor_name_a, cursor_name_b)         \
+    ZETA_Core_DebugUtils_Diag_PromiseAssert(cursor_name_a != nullptr); \
+                                                                       \
+    CursorOf(CntrRef)                                                  \
+        real_##cursor_name_a##_storage{ meta::Move(*cursor_name_a) };  \
+    alignas(CursorOf(CntrRef)) unsigned char                           \
+        real_##cursor_name_b##_storage[sizeof(CursorOf(CntrRef))];     \
+                                                                       \
+    CursorOf(CntrRef) * real_##cursor_name_a;                          \
+    CursorOf(CntrRef) * real_##cursor_name_b;                          \
+                                                                       \
+    real_##cursor_name_a = &real_##cursor_name_a##_storage;            \
+                                                                       \
+    if (cursor_name_b == nullptr) {                                    \
+        real_##cursor_name_b = nullptr;                                \
+    } else if (cursor_name_a == cursor_name_b) {                       \
+        real_##cursor_name_b = real_##cursor_name_a;                   \
+    } else {                                                           \
+        real_##cursor_name_b = reinterpret_cast<CursorOf(CntrRef)*>(   \
+            new (real_##cursor_name_b##_storage) CursorOf(CntrRef){}); \
+    }                                                                  \
     static_assert(true)
 
 #pragma push_macro("StoreTwoRealCursor_PosDst")
@@ -457,26 +487,27 @@ constexpr VTable<Elem(Cntr)> BuildVTable_() {
 
 #pragma push_macro("LoadTwoRealCursor_AB")
 // NOLINTNEXTLINE(cppcoreguidelines-macro-usage)
-#define LoadTwoRealCursor_AB(cursor_name_a, cursor_name_b)                     \
-    ZETA_Core_DebugUtils_Diag_PromiseAssert(cursor_name_a != nullptr);         \
-    ZETA_Core_DebugUtils_Diag_PromiseAssert(cursor_name_b != nullptr);         \
-                                                                               \
-    Cursor(Cntr) real_##cursor_name_a##_storage{ meta::Move(*cursor_name_a) }; \
-    alignas(Cursor(Cntr)) unsigned char                                        \
-        real_##cursor_name_b##_storage[sizeof(Cursor(Cntr))];                  \
-                                                                               \
-    Cursor(Cntr) * real_##cursor_name_a;                                       \
-    Cursor(Cntr) * real_##cursor_name_b;                                       \
-                                                                               \
-    real_##cursor_name_a = &real_##cursor_name_a##_storage;                    \
-                                                                               \
-    if (cursor_name_a == cursor_name_b) {                                      \
-        real_##cursor_name_b = real_##cursor_name_a;                           \
-    } else {                                                                   \
-        real_##cursor_name_b = reinterpret_cast<Cursor(Cntr)*>(                \
-            new (real_##cursor_name_b##_storage)                               \
-                Cursor(Cntr){ meta::Move(*cursor_name_b) });                   \
-    }                                                                          \
+#define LoadTwoRealCursor_AB(cursor_name_a, cursor_name_b)             \
+    ZETA_Core_DebugUtils_Diag_PromiseAssert(cursor_name_a != nullptr); \
+    ZETA_Core_DebugUtils_Diag_PromiseAssert(cursor_name_b != nullptr); \
+                                                                       \
+    CursorOf(CntrRef)                                                  \
+        real_##cursor_name_a##_storage{ meta::Move(*cursor_name_a) };  \
+    alignas(CursorOf(CntrRef)) unsigned char                           \
+        real_##cursor_name_b##_storage[sizeof(CursorOf(CntrRef))];     \
+                                                                       \
+    CursorOf(CntrRef) * real_##cursor_name_a;                          \
+    CursorOf(CntrRef) * real_##cursor_name_b;                          \
+                                                                       \
+    real_##cursor_name_a = &real_##cursor_name_a##_storage;            \
+                                                                       \
+    if (cursor_name_a == cursor_name_b) {                              \
+        real_##cursor_name_b = real_##cursor_name_a;                   \
+    } else {                                                           \
+        real_##cursor_name_b = reinterpret_cast<CursorOf(CntrRef)*>(   \
+            new (real_##cursor_name_b##_storage)                       \
+                CursorOf(CntrRef){ meta::Move(*cursor_name_b) });      \
+    }                                                                  \
     static_assert(true)
 
 #pragma push_macro("StoreTwoRealCursor_AB")
@@ -503,136 +534,129 @@ constexpr VTable<Elem(Cntr)> BuildVTable_() {
     }()
 
     constexpr capability::Flag sd_cap_flag{ (
-        GetStaticDisabledCapabilityFlag)(meta::TypeWrapper<Cntr>{}) };
+        GetStaticDisabledCapabilityFlag)(meta::TypeWrapper<CntrRef>{}) };
 
-    VTable<Elem(Cntr)> table;
+    using Elem = ElemOf(CntrRef);
+
+    VTable<Elem> table;
 
     for (auto& custom_tag : table.custom_tags) { custom_tag = 0; }
 
     table.get_elem_cnt = F(  //
-        GetElemCnt, [](void* cntr) { return (GetElemCnt)(CntrRef); });
+        GetElemCnt, [](void* cntr) { return (GetElemCnt)(cntr_ref); });
 
     table.get_max_elem_cnt = F(  //
-        GetMaxElemCnt, [](void* cntr) { return (GetMaxElemCnt)(CntrRef); });
+        GetMaxElemCnt, [](void* cntr) { return (GetMaxElemCnt)(cntr_ref); });
 
     table.get_lb_cursor = F(  //
-        GetLBCursor, [](void* cntr, seq_cntr::CursorLimit* dst_cursor) {
+        GetLBCursor, [](void* cntr, CursorLimit* dst_cursor) {
             LoadRealCursor(dst_cursor, true);
 
-            (GetLBCursor)(CntrRef, real_dst_cursor);
+            (GetLBCursor)(cntr_ref, real_dst_cursor);
 
             StoreRealCursor(dst_cursor, true);
         });
 
     table.get_rb_cursor = F(  //
-        GetRBCursor, [](void* cntr, seq_cntr::CursorLimit* dst_cursor) {
+        GetRBCursor, [](void* cntr, CursorLimit* dst_cursor) {
             LoadRealCursor(dst_cursor, true);
 
-            (GetRBCursor)(CntrRef, real_dst_cursor);
+            (GetRBCursor)(cntr_ref, real_dst_cursor);
 
             StoreRealCursor(dst_cursor, true);
         });
 
     table.peek_l = F(  //
-        PeekL,
-        [](void* cntr, seq_cntr::CursorLimit* dst_cursor,
-           resolving::Packet<meta::RemoveConst<Elem(Cntr)>,
-                             meta::RemoveConst<Elem(Cntr)>>* resolving_packet) {
+        PeekL, [](void* cntr, CursorLimit* dst_cursor,
+                  resolving::Packet<Elem, Elem>* resolving_packet) {
             LoadRealCursor(dst_cursor, true);
 
-            (PeekL)(CntrRef, real_dst_cursor, resolving_packet);
+            (PeekL)(cntr_ref, real_dst_cursor, resolving_packet);
 
             StoreRealCursor(dst_cursor, true);
         });
 
     table.peek_r = F(  //
-        PeekR,
-        [](void* cntr, seq_cntr::CursorLimit* dst_cursor,
-           resolving::Packet<meta::RemoveConst<Elem(Cntr)>,
-                             meta::RemoveConst<Elem(Cntr)>>* resolving_packet) {
+        PeekR, [](void* cntr, CursorLimit* dst_cursor,
+                  resolving::Packet<Elem, Elem>* resolving_packet) {
             LoadRealCursor(dst_cursor, true);
 
-            (PeekR)(CntrRef, real_dst_cursor, resolving_packet);
+            (PeekR)(cntr_ref, real_dst_cursor, resolving_packet);
 
             StoreRealCursor(dst_cursor, true);
         });
 
     table.refer = F(  //
-        Refer,
-        [](void* cntr, size_t idx, seq_cntr::CursorLimit* dst_cursor,
-           resolving::Packet<meta::RemoveConst<Elem(Cntr)>,
-                             meta::RemoveConst<Elem(Cntr)>>* resolving_packet) {
+        Refer, [](void* cntr, size_t idx, CursorLimit* dst_cursor,
+                  resolving::Packet<Elem, Elem>* resolving_packet) {
             LoadRealCursor(dst_cursor, true);
 
-            (Refer)(CntrRef, idx, real_dst_cursor, resolving_packet);
+            (Refer)(cntr_ref, idx, real_dst_cursor, resolving_packet);
 
             StoreRealCursor(dst_cursor, true);
         });
 
     table.derefer = F(  //
-        Derefer,
-        [](void* cntr, seq_cntr::CursorLimit* pos_cursor,
-           resolving::Packet<meta::RemoveConst<Elem(Cntr)>,
-                             meta::RemoveConst<Elem(Cntr)>>* resolving_packet) {
+        Derefer, [](void* cntr, CursorLimit* pos_cursor,
+                    resolving::Packet<Elem, Elem>* resolving_packet) {
             LoadRealCursor(pos_cursor, false);
 
-            (Derefer)(CntrRef, real_pos_cursor, resolving_packet);
+            (Derefer)(cntr_ref, real_pos_cursor, resolving_packet);
 
             StoreRealCursor(pos_cursor, false);
         });
 
     table.read.basic =
-        F(Read, [](void* cntr, seq_cntr::CursorLimit* pos_cursor, size_t cnt,
+        F(Read, [](void* cntr, CursorLimit* pos_cursor, size_t cnt,
                    seq_endpoint::acceptor::BasicAcceptor acceptor,
-                   seq_cntr::CursorLimit* dst_cursor) {
+                   CursorLimit* dst_cursor) {
             LoadTwoRealCursor_PosDst(pos_cursor, dst_cursor);
 
-            (Read)(CntrRef, real_pos_cursor, cnt, acceptor, real_dst_cursor);
+            (Read)(cntr_ref, real_pos_cursor, cnt, acceptor, real_dst_cursor);
 
             StoreTwoRealCursor_PosDst(pos_cursor, dst_cursor);
         });
 
     table.read.poly = F(  //
-        Read, [](void* cntr, seq_cntr::CursorLimit* pos_cursor, size_t cnt,
-                 poly_seq_endpoint::acceptor::Acceptor<Elem(Cntr)> acceptor,
-                 seq_cntr::CursorLimit* dst_cursor) {
+        Read, [](void* cntr, CursorLimit* pos_cursor, size_t cnt,
+                 poly_seq_endpoint::acceptor::Acceptor<Elem> acceptor,
+                 CursorLimit* dst_cursor) {
             LoadTwoRealCursor_PosDst(pos_cursor, dst_cursor);
 
-            (Read)(CntrRef, real_pos_cursor, cnt, acceptor, real_dst_cursor);
+            (Read)(cntr_ref, real_pos_cursor, cnt, acceptor, real_dst_cursor);
 
             StoreTwoRealCursor_PosDst(pos_cursor, dst_cursor);
         });
 
     table.write.basic = F(  //
-        Write, [](void* cntr, seq_cntr::CursorLimit* pos_cursor, size_t cnt,
+        Write, [](void* cntr, CursorLimit* pos_cursor, size_t cnt,
                   seq_endpoint::provider::BasicProvider provider,
-                  seq_cntr::CursorLimit* dst_cursor) {
+                  CursorLimit* dst_cursor) {
             LoadTwoRealCursor_PosDst(pos_cursor, dst_cursor);
 
-            (Write)(CntrRef, real_pos_cursor, cnt, provider, real_dst_cursor);
+            (Write)(cntr_ref, real_pos_cursor, cnt, provider, real_dst_cursor);
 
             StoreTwoRealCursor_PosDst(pos_cursor, dst_cursor);
         });
 
     table.write.poly = F(  //
-        Write, [](void* cntr, seq_cntr::CursorLimit* pos_cursor, size_t cnt,
-                  poly_seq_endpoint::provider::Provider<Elem(Cntr)> provider,
-                  seq_cntr::CursorLimit* dst_cursor) {
+        Write, [](void* cntr, CursorLimit* pos_cursor, size_t cnt,
+                  poly_seq_endpoint::provider::Provider<Elem> provider,
+                  CursorLimit* dst_cursor) {
             LoadTwoRealCursor_PosDst(pos_cursor, dst_cursor);
 
-            (Write)(CntrRef, real_pos_cursor, cnt, provider, real_dst_cursor);
+            (Write)(cntr_ref, real_pos_cursor, cnt, provider, real_dst_cursor);
 
             StoreTwoRealCursor_PosDst(pos_cursor, dst_cursor);
         });
 
     table.read_write.poly = F(  //
-        ReadWrite,
-        [](void* cntr, seq_cntr::CursorLimit* pos_cursor, size_t cnt,
-           poly_seq_endpoint::acceptor::Acceptor<Elem(Cntr)> acceptor,
-           seq_cntr::CursorLimit* dst_cursor) {
+        ReadWrite, [](void* cntr, CursorLimit* pos_cursor, size_t cnt,
+                      poly_seq_endpoint::acceptor::Acceptor<Elem> acceptor,
+                      CursorLimit* dst_cursor) {
             LoadTwoRealCursor_PosDst(pos_cursor, dst_cursor);
 
-            (ReadWrite)(CntrRef, real_pos_cursor, cnt, acceptor,
+            (ReadWrite)(cntr_ref, real_pos_cursor, cnt, acceptor,
                         real_dst_cursor);
 
             StoreTwoRealCursor_PosDst(pos_cursor, dst_cursor);
@@ -641,8 +665,7 @@ constexpr VTable<Elem(Cntr)> BuildVTable_() {
     table.push_l.basic = F(  //
         PushL, [](void* cntr, size_t cnt,
                   seq_endpoint::provider::BasicProvider provider,
-                  seq_cntr::CursorLimit* dst_beg_cursor,
-                  seq_cntr::CursorLimit* dst_end_cursor) {
+                  CursorLimit* dst_beg_cursor, CursorLimit* dst_end_cursor) {
             ZETA_Core_DebugUtils_Diag_PromiseAssert(
                 dst_beg_cursor == nullptr || dst_end_cursor == nullptr ||
                 dst_beg_cursor != dst_end_cursor);
@@ -650,7 +673,7 @@ constexpr VTable<Elem(Cntr)> BuildVTable_() {
             LoadRealCursor(dst_beg_cursor, true);
             LoadRealCursor(dst_end_cursor, true);
 
-            (PushL)(CntrRef, cnt, provider, real_dst_beg_cursor,
+            (PushL)(cntr_ref, cnt, provider, real_dst_beg_cursor,
                     real_dst_end_cursor);
 
             StoreRealCursor(dst_end_cursor, true);
@@ -659,9 +682,8 @@ constexpr VTable<Elem(Cntr)> BuildVTable_() {
 
     table.push_l.poly = F(  //
         PushL, [](void* cntr, size_t cnt,
-                  poly_seq_endpoint::provider::Provider<Elem(Cntr)> provider,
-                  seq_cntr::CursorLimit* dst_beg_cursor,
-                  seq_cntr::CursorLimit* dst_end_cursor) {
+                  poly_seq_endpoint::provider::Provider<Elem> provider,
+                  CursorLimit* dst_beg_cursor, CursorLimit* dst_end_cursor) {
             ZETA_Core_DebugUtils_Diag_PromiseAssert(
                 dst_beg_cursor == nullptr || dst_end_cursor == nullptr ||
                 dst_beg_cursor != dst_end_cursor);
@@ -669,7 +691,7 @@ constexpr VTable<Elem(Cntr)> BuildVTable_() {
             LoadRealCursor(dst_beg_cursor, true);
             LoadRealCursor(dst_end_cursor, true);
 
-            (PushL)(CntrRef, cnt, provider, real_dst_beg_cursor,
+            (PushL)(cntr_ref, cnt, provider, real_dst_beg_cursor,
                     real_dst_end_cursor);
 
             StoreRealCursor(dst_end_cursor, true);
@@ -679,8 +701,7 @@ constexpr VTable<Elem(Cntr)> BuildVTable_() {
     table.push_r.basic = F(  //
         PushR, [](void* cntr, size_t cnt,
                   seq_endpoint::provider::BasicProvider provider,
-                  seq_cntr::CursorLimit* dst_beg_cursor,
-                  seq_cntr::CursorLimit* dst_end_cursor) {
+                  CursorLimit* dst_beg_cursor, CursorLimit* dst_end_cursor) {
             ZETA_Core_DebugUtils_Diag_PromiseAssert(
                 dst_beg_cursor == nullptr || dst_end_cursor == nullptr ||
                 dst_beg_cursor != dst_end_cursor);
@@ -688,7 +709,7 @@ constexpr VTable<Elem(Cntr)> BuildVTable_() {
             LoadRealCursor(dst_beg_cursor, true);
             LoadRealCursor(dst_end_cursor, true);
 
-            (PushR)(CntrRef, cnt, provider, real_dst_beg_cursor,
+            (PushR)(cntr_ref, cnt, provider, real_dst_beg_cursor,
                     real_dst_end_cursor);
 
             StoreRealCursor(dst_end_cursor, true);
@@ -697,9 +718,8 @@ constexpr VTable<Elem(Cntr)> BuildVTable_() {
 
     table.push_r.poly = F(  //
         PushR, [](void* cntr, size_t cnt,
-                  poly_seq_endpoint::provider::Provider<Elem(Cntr)> provider,
-                  seq_cntr::CursorLimit* dst_beg_cursor,
-                  seq_cntr::CursorLimit* dst_end_cursor) {
+                  poly_seq_endpoint::provider::Provider<Elem> provider,
+                  CursorLimit* dst_beg_cursor, CursorLimit* dst_end_cursor) {
             ZETA_Core_DebugUtils_Diag_PromiseAssert(
                 dst_beg_cursor == nullptr || dst_end_cursor == nullptr ||
                 dst_beg_cursor != dst_end_cursor);
@@ -707,7 +727,7 @@ constexpr VTable<Elem(Cntr)> BuildVTable_() {
             LoadRealCursor(dst_beg_cursor, true);
             LoadRealCursor(dst_end_cursor, true);
 
-            (PushR)(CntrRef, cnt, provider, real_dst_beg_cursor,
+            (PushR)(cntr_ref, cnt, provider, real_dst_beg_cursor,
                     real_dst_end_cursor);
 
             StoreRealCursor(dst_end_cursor, true);
@@ -715,23 +735,23 @@ constexpr VTable<Elem(Cntr)> BuildVTable_() {
         });
 
     table.insert.basic = F(  //
-        Insert, [](void* cntr, seq_cntr::CursorLimit* pos_cursor, size_t cnt,
+        Insert, [](void* cntr, CursorLimit* pos_cursor, size_t cnt,
                    seq_endpoint::provider::BasicProvider provider,
-                   seq_cntr::CursorLimit* dst_cursor) {
+                   CursorLimit* dst_cursor) {
             LoadTwoRealCursor_PosDst(pos_cursor, dst_cursor);
 
-            (Insert)(CntrRef, real_pos_cursor, cnt, provider, real_dst_cursor);
+            (Insert)(cntr_ref, real_pos_cursor, cnt, provider, real_dst_cursor);
 
             StoreTwoRealCursor_PosDst(pos_cursor, dst_cursor);
         });
 
     table.insert.poly = F(  //
-        Insert, [](void* cntr, seq_cntr::CursorLimit* pos_cursor, size_t cnt,
-                   poly_seq_endpoint::provider::Provider<Elem(Cntr)> provider,
-                   seq_cntr::CursorLimit* dst_cursor) {
+        Insert, [](void* cntr, CursorLimit* pos_cursor, size_t cnt,
+                   poly_seq_endpoint::provider::Provider<Elem> provider,
+                   CursorLimit* dst_cursor) {
             LoadTwoRealCursor_PosDst(pos_cursor, dst_cursor);
 
-            (Insert)(CntrRef, real_pos_cursor, cnt, provider, real_dst_cursor);
+            (Insert)(cntr_ref, real_pos_cursor, cnt, provider, real_dst_cursor);
 
             StoreTwoRealCursor_PosDst(pos_cursor, dst_cursor);
         });
@@ -739,21 +759,21 @@ constexpr VTable<Elem(Cntr)> BuildVTable_() {
     table.pop_l.basic = F(  //
         PopL, [](void* cntr, size_t cnt,
                  seq_endpoint::acceptor::BasicAcceptor acceptor,
-                 seq_cntr::CursorLimit* dst_cursor) {
+                 CursorLimit* dst_cursor) {
             LoadRealCursor(dst_cursor, true);
 
-            (PopL)(CntrRef, cnt, acceptor, real_dst_cursor);
+            (PopL)(cntr_ref, cnt, acceptor, real_dst_cursor);
 
             StoreRealCursor(dst_cursor, true);
         });
 
     table.pop_l.poly = F(  //
         PopL, [](void* cntr, size_t cnt,
-                 poly_seq_endpoint::acceptor::Acceptor<Elem(Cntr)> acceptor,
-                 seq_cntr::CursorLimit* dst_cursor) {
+                 poly_seq_endpoint::acceptor::Acceptor<Elem> acceptor,
+                 CursorLimit* dst_cursor) {
             LoadRealCursor(dst_cursor, true);
 
-            (PopL)(CntrRef, cnt, acceptor, real_dst_cursor);
+            (PopL)(cntr_ref, cnt, acceptor, real_dst_cursor);
 
             StoreRealCursor(dst_cursor, true);
         });
@@ -761,45 +781,45 @@ constexpr VTable<Elem(Cntr)> BuildVTable_() {
     table.pop_r.basic = F(  //
         PopR, [](void* cntr, size_t cnt,
                  seq_endpoint::acceptor::BasicAcceptor acceptor,
-                 seq_cntr::CursorLimit* dst_cursor) {
+                 CursorLimit* dst_cursor) {
             LoadRealCursor(dst_cursor, true);
 
-            (PopR)(CntrRef, cnt, acceptor, real_dst_cursor);
+            (PopR)(cntr_ref, cnt, acceptor, real_dst_cursor);
 
             StoreRealCursor(dst_cursor, true);
         });
 
     table.pop_r.poly = F(  //
         PopR, [](void* cntr, size_t cnt,
-                 poly_seq_endpoint::acceptor::Acceptor<Elem(Cntr)> acceptor,
-                 seq_cntr::CursorLimit* dst_cursor) {
+                 poly_seq_endpoint::acceptor::Acceptor<Elem> acceptor,
+                 CursorLimit* dst_cursor) {
             LoadRealCursor(dst_cursor, true);
 
-            (PopR)(CntrRef, cnt, acceptor, real_dst_cursor);
+            (PopR)(cntr_ref, cnt, acceptor, real_dst_cursor);
 
             StoreRealCursor(dst_cursor, true);
         });
 
     table.erase.basic = F(  //
-        Erase, [](void* cntr, seq_cntr::CursorLimit* pos_cursor, size_t cnt,
+        Erase, [](void* cntr, CursorLimit* pos_cursor, size_t cnt,
                   seq_endpoint::acceptor::BasicAcceptor acceptor) {
             ZETA_Core_DebugUtils_Diag_PromiseAssert(pos_cursor != nullptr);
 
             LoadRealCursor(pos_cursor, false);
 
-            (Erase)(CntrRef, real_pos_cursor, cnt, acceptor);
+            (Erase)(cntr_ref, real_pos_cursor, cnt, acceptor);
 
             StoreRealCursor(pos_cursor, false);
         });
 
     table.erase.poly = F(  //
-        Erase, [](void* cntr, seq_cntr::CursorLimit* pos_cursor, size_t cnt,
-                  poly_seq_endpoint::acceptor::Acceptor<Elem(Cntr)> acceptor) {
+        Erase, [](void* cntr, CursorLimit* pos_cursor, size_t cnt,
+                  poly_seq_endpoint::acceptor::Acceptor<Elem> acceptor) {
             ZETA_Core_DebugUtils_Diag_PromiseAssert(pos_cursor != nullptr);
 
             LoadRealCursor(pos_cursor, false);
 
-            (Erase)(CntrRef, real_pos_cursor, cnt, acceptor);
+            (Erase)(cntr_ref, real_pos_cursor, cnt, acceptor);
 
             StoreRealCursor(pos_cursor, false);
         });
@@ -807,39 +827,38 @@ constexpr VTable<Elem(Cntr)> BuildVTable_() {
     table.erase_all.basic =
         F(EraseAll,
           [](void* cntr, seq_endpoint::acceptor::BasicAcceptor acceptor) {
-              (EraseAll)(CntrRef, acceptor);
+              (EraseAll)(cntr_ref, acceptor);
           });
 
     table.erase_all.poly =
         F(EraseAll,
-          [](void* cntr,
-             poly_seq_endpoint::acceptor::Acceptor<Elem(Cntr)> acceptor) {
-              (EraseAll)(CntrRef, acceptor);
+          [](void* cntr, poly_seq_endpoint::acceptor::Acceptor<Elem> acceptor) {
+              (EraseAll)(cntr_ref, acceptor);
           });
 
     table.copy_cursor = F(  //
-        CopyCursor, [](void* cntr, seq_cntr::CursorLimit* src_cursor,
-                       seq_cntr::CursorLimit* dst_cursor) {
+        CopyCursor,
+        [](void* cntr, CursorLimit* src_cursor, CursorLimit* dst_cursor) {
             ZETA_Core_DebugUtils_Diag_PromiseAssert(src_cursor != nullptr);
             ZETA_Core_DebugUtils_Diag_PromiseAssert(dst_cursor != nullptr);
 
             ZETA_Core_DebugUtils_Diag_PromiseAssert(src_cursor != dst_cursor);
 
-            Cursor(Cntr) real_src_cursor{ *src_cursor };
-            Cursor(Cntr) real_dst_cursor;
+            CursorOf(CntrRef) real_src_cursor{ *src_cursor };
+            CursorOf(CntrRef) real_dst_cursor;
 
-            (CopyCursor)(CntrRef, &real_src_cursor, &real_dst_cursor);
+            (CopyCursor)(cntr_ref, &real_src_cursor, &real_dst_cursor);
 
             *src_cursor = meta::Move(real_src_cursor);
             *dst_cursor = meta::Move(real_dst_cursor);
         });
 
     table.are_equal_cursor = F(  //
-        AreEqualCursor, [](void* cntr, seq_cntr::CursorLimit* cursor_a,
-                           seq_cntr::CursorLimit* cursor_b) {
+        AreEqualCursor,
+        [](void* cntr, CursorLimit* cursor_a, CursorLimit* cursor_b) {
             LoadTwoRealCursor_AB(cursor_a, cursor_b);
 
-            decltype(auto) ret{ (AreEqualCursor)(CntrRef, real_cursor_a,
+            decltype(auto) ret{ (AreEqualCursor)(cntr_ref, real_cursor_a,
                                                  real_cursor_b) };
 
             StoreTwoRealCursor_AB(cursor_a, cursor_b);
@@ -848,11 +867,11 @@ constexpr VTable<Elem(Cntr)> BuildVTable_() {
         });
 
     table.compare_cursor = F(  //
-        CompareCursor, [](void* cntr, seq_cntr::CursorLimit* cursor_a,
-                          seq_cntr::CursorLimit* cursor_b) {
+        CompareCursor,
+        [](void* cntr, CursorLimit* cursor_a, CursorLimit* cursor_b) {
             LoadTwoRealCursor_AB(cursor_a, cursor_b);
 
-            decltype(auto) ret{ (CompareCursor)(CntrRef, real_cursor_a,
+            decltype(auto) ret{ (CompareCursor)(cntr_ref, real_cursor_a,
                                                 real_cursor_b) };
 
             StoreTwoRealCursor_AB(cursor_a, cursor_b);
@@ -861,11 +880,11 @@ constexpr VTable<Elem(Cntr)> BuildVTable_() {
         });
 
     table.get_cursor_dist = F(  //
-        GetCursorDist, [](void* cntr, seq_cntr::CursorLimit* cursor_a,
-                          seq_cntr::CursorLimit* cursor_b) {
+        GetCursorDist,
+        [](void* cntr, CursorLimit* cursor_a, CursorLimit* cursor_b) {
             LoadTwoRealCursor_AB(cursor_a, cursor_b);
 
-            decltype(auto) ret{ (GetCursorDist)(CntrRef, real_cursor_a,
+            decltype(auto) ret{ (GetCursorDist)(cntr_ref, real_cursor_a,
                                                 real_cursor_b) };
 
             StoreTwoRealCursor_AB(cursor_a, cursor_b);
@@ -874,10 +893,10 @@ constexpr VTable<Elem(Cntr)> BuildVTable_() {
         });
 
     table.get_cursor_idx = F(  //
-        GetCursorIdx, [](void* cntr, seq_cntr::CursorLimit* cursor) {
+        GetCursorIdx, [](void* cntr, CursorLimit* cursor) {
             LoadRealCursor(cursor, false);
 
-            decltype(auto) ret{ (GetCursorIdx)(CntrRef, real_cursor) };
+            decltype(auto) ret{ (GetCursorIdx)(cntr_ref, real_cursor) };
 
             StoreRealCursor(cursor, false);
 
@@ -885,39 +904,37 @@ constexpr VTable<Elem(Cntr)> BuildVTable_() {
         });
 
     table.cursor_step_l = F(  //
-        CursorStepL, [](void* cntr, seq_cntr::CursorLimit* cursor) {
+        CursorStepL, [](void* cntr, CursorLimit* cursor) {
             LoadRealCursor(cursor, false);
 
-            (CursorStepL)(CntrRef, real_cursor);
+            (CursorStepL)(cntr_ref, real_cursor);
 
             StoreRealCursor(cursor, false);
         });
 
     table.cursor_step_r = F(  //
-        CursorStepR, [](void* cntr, seq_cntr::CursorLimit* cursor) {
+        CursorStepR, [](void* cntr, CursorLimit* cursor) {
             LoadRealCursor(cursor, false);
 
-            (CursorStepR)(CntrRef, real_cursor);
+            (CursorStepR)(cntr_ref, real_cursor);
 
             StoreRealCursor(cursor, false);
         });
 
     table.cursor_advance_l = F(  //
-        CursorAdvanceL,
-        [](void* cntr, seq_cntr::CursorLimit* cursor, size_t step) {
+        CursorAdvanceL, [](void* cntr, CursorLimit* cursor, size_t step) {
             LoadRealCursor(cursor, false);
 
-            (CursorAdvanceL)(CntrRef, real_cursor, step);
+            (CursorAdvanceL)(cntr_ref, real_cursor, step);
 
             StoreRealCursor(cursor, false);
         });
 
     table.cursor_advance_r = F(  //
-        CursorAdvanceR,
-        [](void* cntr, seq_cntr::CursorLimit* cursor, size_t step) {
+        CursorAdvanceR, [](void* cntr, CursorLimit* cursor, size_t step) {
             LoadRealCursor(cursor, false);
 
-            (CursorAdvanceR)(CntrRef, real_cursor, step);
+            (CursorAdvanceR)(cntr_ref, real_cursor, step);
 
             StoreRealCursor(cursor, false);
         });
@@ -933,19 +950,19 @@ constexpr VTable<Elem(Cntr)> BuildVTable_() {
 #pragma pop_macro("LoadTwoRealCursor_PosDst")
 #pragma pop_macro("StoreRealCursor")
 #pragma pop_macro("LoadRealCursor")
-#pragma pop_macro("CntrRef")
+#pragma pop_macro("cntr_ref")
 
     return table;
 }
 
-template <IsSeqCntr Cntr>
-inline constexpr VTable<Elem(Cntr)> vtable_{ (BuildVTable_<Cntr>)() };
+template <IsSeqCntrRef CntrRef>
+inline constexpr VTable<ElemOf(CntrRef)> vtable_{ (BuildVTable_<CntrRef>)() };
 
 }  // namespace seq_cntr::detail
 
-template <seq_cntr::IsSeqCntr Cntr>
-constexpr seq_cntr::VTable<Elem(Cntr)> const& seq_cntr::GetVTable() {
-    return detail::vtable_<Cntr>;
+template <seq_cntr::IsSeqCntrRef CntrRef>
+constexpr seq_cntr::VTable<ElemOf(CntrRef)> const& seq_cntr::GetVTable() {
+    return detail::vtable_<CntrRef>;
 }
 
 constexpr bool seq_cntr::op_check::CanRefer(size_t idx, size_t cnt,
@@ -1013,8 +1030,8 @@ constexpr bool seq_cntr::op_check::CanAdvanceR(size_t idx, size_t step,
            step <= elem_cnt - idx;
 }
 
-#pragma pop_macro("Elem")
-#pragma pop_macro("Cursor")
+#pragma pop_macro("ElemOf")
+#pragma pop_macro("CursorOf")
 #pragma pop_macro("TestCapability")
 
 }  // namespace zeta::core

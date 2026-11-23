@@ -1,71 +1,69 @@
 #pragma once
 
+#include <zeta/core/allocator.hpp>
 #include <zeta/core/basic_bin_tree_node.hpp>
 #include <zeta/core/bin_tree.hpp>
+#include <zeta/core/debug_utils/lifecycle_sanity.hpp>
 #include <zeta/core/mem_recorder.hpp>
-
-#pragma push_macro("MapperTplDeclParamList")
-#define MapperTplDeclParamList typename SegAllocatorLike_
-
-#pragma push_macro("MapperTplParamList")
-#define MapperTplParamList typename SegAllocatorLike
-
-#pragma push_macro("MapperTplArgList")
-#define MapperTplArgList SegAllocatorLike
 
 namespace zeta::core::lin_space_mapper {
 
 using Node = basic_bin_tree_node::Node<
-    void*,
-    value_wrapper::TrueType,                     // PColorTag
-    value_wrapper::FalseType,                    // LColorTag
-    value_wrapper::FalseType,                    // RColorTag
-    value_wrapper::FalseType,                    // AccSizeTag
-    basic_bin_tree_node::PrimaryColorTagEnum::P  // PrimaryColoTag
+    void*,                                // Link
+    true,                                 // p_color_en
+    false,                                // l_color_en
+    false,                                // r_color_en
+    false,                                // acc_size_en
+    basic_bin_tree_node::PrimaryColor::P  // primary_color
     >;
 
+template <integral::IsUnsignedIntegralType Integral_>
 struct Seg {
+    using Integral = Integral_;
+
+#if ZETA_Core_DebugEnable
+    debug_utils::lifecycle_sanity::ObjHook obj_hook;
+#endif
+
     Node n;
 
-    unsigned long long src_beg;
-    unsigned long long dst_beg;
-    unsigned long long size;
+    Integral src_beg;
+    Integral dst_beg;
+    Integral size;
+
+    constexpr Seg();
 };
 
-template <MapperTplDeclParamList>
+template <integral::IsUnsignedIntegralType Integral_,
+          allocator::IsAllocatorLike SegAllocatorLike_>
 struct Mapper {
+    using Integral         = Integral_;
     using SegAllocatorLike = SegAllocatorLike_;
 
-    Seg* root;
+#if ZETA_Core_DebugEnable
+    debug_utils::lifecycle_sanity::ObjHook obj_hook;
+#endif
+
+    Seg<Integral>* root;
 
     SegAllocatorLike seg_alctr;
+
+    template <typename SegAllocatorInitArg>
+    constexpr Mapper(SegAllocatorInitArg&& seg_alctr_init_arg);
+
+    constexpr ~Mapper();
+
+    constexpr pair::Pair<bool, Integral> LookUp(this Mapper const& self,
+                                                Integral src_pos);
+
+    constexpr void SetSeg(this Mapper& self, Integral src_beg, Integral dst_beg,
+                          Integral size);
+
+    constexpr void ClearSeg(this Mapper& self, Integral src_beg, Integral size);
+
+    constexpr void SanityCheck(
+        this Mapper const& self,
+        debug_utils::mem_recording::MemRecorder& dst_seg);
 };
 
-template <MapperTplParamList, typename SegAllocatorInitArg>
-void Init(Mapper<MapperTplArgList>& mapper,
-          SegAllocatorInitArg&& seg_alctr_init_arg);
-
-template <MapperTplParamList>
-void Deinit(Mapper<MapperTplArgList>& mapper);
-
-template <MapperTplParamList>
-pair::Pair<bool, unsigned long long> LookUp(
-    Mapper<MapperTplArgList> const& mapper, unsigned long long pos);
-
-template <MapperTplParamList>
-void SetSeg(Mapper<MapperTplArgList>& mapper, unsigned long long src_beg,
-            unsigned long long dst_beg, unsigned long long size);
-
-template <MapperTplParamList>
-void ClearSeg(Mapper<MapperTplArgList>& mapper, unsigned long long src_beg,
-              unsigned long long size);
-
-template <MapperTplParamList>
-void Sanitize(Mapper<MapperTplArgList> const& mapper,
-              mem_recorder::MemRecorder* dst_seg);
-
 }  // namespace zeta::core::lin_space_mapper
-
-#pragma pop_macro("MapperTplArgList")
-#pragma pop_macro("MapperTplParamList")
-#pragma pop_macro("MapperTplDeclParamList")
