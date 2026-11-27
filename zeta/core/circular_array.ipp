@@ -633,7 +633,7 @@ constexpr void circular_array::Cntr<Elem>::Derefer(
 
     ZETA_Core_DebugUtils_Diag_PromiseAssert(resolving_packet != nullptr);
 
-    resolving_packet->AssertIsNotResovled();
+    resolving_packet->AssertResultIsNotResolved();
 
     Elem* elem{ idx < elem_cnt
                     ? (ReferElem)(data, elem_stride, slot_cnt, rot, idx)

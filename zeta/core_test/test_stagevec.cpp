@@ -27,7 +27,7 @@ using DebugDeque = zeta::core::debug_deque::Cntr<Elem>;
 
 inline void test_seq_cntr() {
     unsigned random_seed{ static_cast<unsigned>(time(nullptr)) };
-    unsigned fixed_seed{ 1'780'833'980 };
+    unsigned fixed_seed{ 1'780'833'982 };
 
     // unsigned seed{ random_seed };
     unsigned seed{ fixed_seed };

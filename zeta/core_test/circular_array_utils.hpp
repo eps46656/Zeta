@@ -39,7 +39,7 @@ constexpr core::poly_seq_cntr::Cntr<Elem> Create(size_t stride,
         delete ca;
     });
 
-    static_assert(core::seq_cntr::IsSeqCntr<CircularArray<Elem>&>);
+    static_assert(core::seq_cntr::IsSeqCntr<CircularArray<Elem>>);
 
     return *ca;
 }

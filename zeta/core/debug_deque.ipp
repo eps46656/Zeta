@@ -357,15 +357,9 @@ constexpr void debug_deque::Cntr<Elem>::Derefer(
 
     resolving_packet->AssertResultIsNotResolved();
 
-    Elem* elem{ (*deque)[idx] };
-
-    if (elem == nullptr) {
-        resolving_packet->state.resolved = true;
-    } else {
-        resolving_packet->ResolveFromView(
-            lifecycle::ForwardStorageView<decltype(self), Elem>{ elem },
-            meta::AutoValueWrapper<true>{}, meta::AutoValueWrapper<true>{});
-    }
+    resolving_packet->ResolveFromView(
+        lifecycle::ForwardStorageView<decltype(self), Elem>{ (*deque)[idx] },
+        meta::AutoValueWrapper<true>{}, meta::AutoValueWrapper<true>{});
 }
 
 namespace debug_deque::detail {

@@ -494,7 +494,8 @@ constexpr void PopR(SeqCntr* sc, size_t cnt, DstStorageView dst,
 }
 
 template <typename SeqCntr, typename Provider>
-constexpr void Insert(SeqCntr* sc, size_t idx, size_t cnt, Provider&& writer) {
+constexpr void Insert(SeqCntr* sc, size_t idx, size_t cnt,
+                      Provider&& provider) {
     using Cursor = core::meta::GetTypeWrapperType<
         decltype(core::seq_cntr::GetCursorType<
                  core::meta::RemoveConstReference<SeqCntr>>())>;
@@ -531,7 +532,7 @@ constexpr void Insert(SeqCntr* sc, size_t idx, size_t cnt, Provider&& writer) {
     size_t old_elem_cnt{ core::seq_cntr::GetElemCnt(*sc) };
 
     core::seq_cntr::Insert(*sc, &pos_cursor, cnt,
-                           core::meta::Forward<Provider>(writer), dst_cursor);
+                           core::meta::Forward<Provider>(provider), dst_cursor);
 
     (Sanitize)(sc);
 

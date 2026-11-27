@@ -18,10 +18,9 @@ template <core::meta::IsNonConstObjectType Elem>
 using PolySeqCntr = core::poly_seq_cntr::Cntr<Elem>;
 
 template <core::meta::IsNonConstObjectType Elem>
-using StagingSegVector =
-    core::seg_vector::StagingSegVector<PolySeqCntr<Elem>,
-                                       core::poly_allocator::Allocator,
-                                       core::poly_allocator::Allocator>;
+using StagingSegVector = core::seg_vector::StagingSegVector<
+    PolySeqCntr<Elem>, core::seg_vector::MaterializationPolicy::Opportunistic,
+    core::poly_allocator::Allocator, core::poly_allocator::Allocator>;
 
 template <core::meta::IsNonConstObjectType Elem>
 struct Pack {

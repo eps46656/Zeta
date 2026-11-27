@@ -33,22 +33,24 @@ ZETA_Core_ClangdPreambleBarrier;
 #pragma push_macro("CntrTplParamList")
 #define CntrTplParamList                                           \
     seg_vector::Family family, seq_cntr::IsSeqCntrInst OriginInst, \
+        seg_vector::MaterializationPolicy mat_policy,              \
         allocator::IsAllocatorLike SegAllocatorLike,               \
         allocator::IsAllocatorLike DataAllocatorLike
 
 #pragma push_macro("CntrTplArgList")
-#define CntrTplArgList family, OriginInst, SegAllocatorLike, DataAllocatorLike
+#define CntrTplArgList \
+    family, OriginInst, mat_policy, SegAllocatorLike, DataAllocatorLike
 
 #pragma push_macro("CntrWorkTplParamList")
-#define CntrWorkTplParamList                          \
-    bool en_staging, meta::IsNonConstObjectType Elem, \
-        seq_cntr::IsSeqCntrInst OriginInst,           \
-        allocator::IsAllocator SegAllocator,          \
+#define CntrWorkTplParamList                                                 \
+    bool en_staging, seg_vector::MaterializationPolicy mat_policy,           \
+        meta::IsNonConstObjectType Elem, seq_cntr::IsSeqCntrInst OriginInst, \
+        allocator::IsAllocator SegAllocator,                                 \
         allocator::IsAllocator DataAllocator
 
 #pragma push_macro("CntrWorkTplArgList")
 #define CntrWorkTplArgList \
-    en_staging, Elem, OriginInst, SegAllocator, DataAllocator
+    en_staging, mat_policy, Elem, OriginInst, SegAllocator, DataAllocator
 
 namespace zeta::core {
 
@@ -106,12 +108,14 @@ constexpr Seg<en_staging>* NToSeg_  // NOLINT(misc-use-internal-linkage)
     return ZETA_Core_MemberToStruct(Seg<en_staging>, n, n);
 }
 
-template <bool en_staging_, meta::IsNonConstObjectType Elem_,
-          seq_cntr::IsSeqCntrInst OriginInst_,
+template <bool en_staging_, MaterializationPolicy mat_policy_,
+          meta::IsNonConstObjectType Elem_, seq_cntr::IsSeqCntrInst OriginInst_,
           allocator::IsAllocator SegAllocator_,
           allocator::IsAllocator DataAllocator_>
 struct CntrWork_ {
     static constexpr bool en_staging{ en_staging_ };
+
+    static constexpr MaterializationPolicy mat_policy{ mat_policy_ };
 
     using Elem = Elem_;
 
@@ -131,8 +135,8 @@ struct CntrWork_ {
 
     size_t elem_cnt;
 
-    Node<en_staging>*& lb;
-    Node<en_staging>*& rb;
+    Node<en_staging>* lb;
+    Node<en_staging>* rb;
 
     Node<en_staging>*& root;
 
@@ -181,7 +185,7 @@ constexpr auto MakeCntrWork_(Cntr<CntrTplArgList> const& self,
         }
     }() };
 
-    return CntrWork_<en_staging, Elem,
+    return CntrWork_<en_staging, mat_policy, Elem,
                      meta::RemoveReferenceFromType<decltype(origin)>,
                      SegAllocator, DataAllocator>{
         .seg_elem_slot_cnt{ seg_elem_slot_cnt },
@@ -212,9 +216,12 @@ constexpr auto MakeCntrWork_(Cntr<CntrTplArgList> const& self,
 template <bool en_staging, meta::IsNonConstObjectType Elem>
 struct SegWork_ {
     bool is_null;
+    bool is_barrier_node;
+    bool is_normal_seg;
 
     bool is_dirty;
 
+    Node<en_staging>* n;
     Seg<en_staging>* seg;
 
     Color<en_staging> color;
@@ -225,91 +232,178 @@ struct SegWork_ {
 
     size_t elem_vac;
 
-    constexpr void SetBasics(size_t seg_elem_slot_cnt) {
-        this->ca.elem_stride = sizeof(Elem);
-        this->ca.slot_cnt    = seg_elem_slot_cnt;
+    constexpr void SetBasics(this auto& self, size_t seg_elem_slot_cnt) {
+        self.ca.elem_stride = sizeof(Elem);
+        self.ca.slot_cnt    = seg_elem_slot_cnt;
     }
 
-    constexpr void SetNull() {
-        this->is_null     = true;
-        this->is_dirty    = false;
-        this->ca.elem_cnt = 0;
-        this->elem_vac    = 0;
-    }
-
-    constexpr void CopyFromSameBasics(SegWork_ const& other) {
-        ZETA_Core_DebugUtils_Diag_PromiseAssert(this->ca.slot_cnt ==
+    constexpr void CopyFromSameBasics(this auto& self, SegWork_ const& other) {
+        ZETA_Core_DebugUtils_Diag_PromiseAssert(self.ca.slot_cnt ==
                                                 other.ca.slot_cnt);
 
-        this->is_null  = other.is_null;
-        this->is_dirty = other.is_dirty;
-        this->seg      = other.seg;
+        self.is_null         = other.is_null;
+        self.is_barrier_node = other.is_barrier_node;
+        self.is_normal_seg   = other.is_normal_seg;
 
-        this->color = other.color;
+        self.is_dirty = other.is_dirty;
 
-        if (this->color == ref_color) {
-            this->ref_beg = other.ref_beg;
+        self.n   = other.n;
+        self.seg = other.seg;
+
+        self.color = other.color;
+
+        if (self.color == ref_color) {
+            self.ref_beg = other.ref_beg;
         } else {
-            this->ca.data = other.ca.data;
-            this->ca.rot  = other.ca.rot;
+            self.ca.data = other.ca.data;
+            self.ca.rot  = other.ca.rot;
         }
 
-        this->ca.elem_cnt = other.ca.elem_cnt;
-        this->elem_vac    = other.elem_vac;
+        self.ca.elem_cnt = other.ca.elem_cnt;
+        self.elem_vac    = other.elem_vac;
     }
 
-    constexpr void Load(Seg<en_staging>* seg) {
-        this->is_null = false;
+    constexpr void AssertIsValid(this auto& self) {
+        ZETA_Core_DebugUtils_Diag_PromiseAssert(
+            static_cast<unsigned>(self.is_null) +
+                static_cast<unsigned>(self.is_barrier_node) +
+                static_cast<unsigned>(self.is_normal_seg) ==
+            1);
 
-        this->is_dirty = false;
+        ZETA_Core_DebugUtils_Diag_PromiseAssert(self.ca.elem_stride ==
+                                                sizeof(Elem));
 
-        this->seg = seg;
+        if (self.is_null) {
+            ZETA_Core_DebugUtils_Diag_PromiseAssert(!self.is_dirty);
+            ZETA_Core_DebugUtils_Diag_PromiseAssert(self.n == nullptr);
+            ZETA_Core_DebugUtils_Diag_PromiseAssert(self.seg == nullptr);
+            return;
+        }
 
-        this->color = GetNColor_(&seg->n);
+        if (self.is_barrier_node) {
+            ZETA_Core_DebugUtils_Diag_PromiseAssert(!self.is_dirty);
+            ZETA_Core_DebugUtils_Diag_PromiseAssert(self.n != nullptr);
+            ZETA_Core_DebugUtils_Diag_PromiseAssert(self.seg == nullptr);
+            return;
+        }
 
-        if (this->color == ref_color) {
-            this->ref_beg     = seg->ref.beg;
-            this->ca.elem_cnt = seg->ref.elem_cnt;
-            this->elem_vac    = ca.slot_cnt - comparison_utils::BasicMin(
-                                                  seg->ref.elem_cnt, ca.slot_cnt);
+        ZETA_Core_DebugUtils_Diag_PromiseAssert(self.is_normal_seg);
+
+        ZETA_Core_DebugUtils_Diag_PromiseAssert(self.seg != nullptr);
+        ZETA_Core_DebugUtils_Diag_PromiseAssert(&self.seg->n == self.n);
+
+        if constexpr (en_staging) {
+            ZETA_Core_DebugUtils_Diag_PromiseAssert(self.color == ref_color ||
+                                                    self.color == dat_color);
         } else {
-            this->ca.data     = static_cast<Elem*>(seg->dat.data);
-            this->ca.elem_cnt = seg->dat.elem_cnt;
-            this->ca.rot      = seg->dat.rot;
-            this->elem_vac    = ca.slot_cnt - this->ca.elem_cnt;
+            ZETA_Core_DebugUtils_Diag_PromiseAssert(self.color == dat_color);
+        }
+
+        size_t seg_elem_slot_cnt{ self.ca.slot_cnt };
+
+        ZETA_Core_DebugUtils_Diag_PromiseAssert(0 < seg_elem_slot_cnt);
+
+        if (self.color == ref_color) {
+            ZETA_Core_DebugUtils_Diag_PromiseAssert(
+                self.elem_vac ==
+                seg_elem_slot_cnt - comparison_utils::BasicMin(
+                                        self.ca.elem_cnt, seg_elem_slot_cnt));
+        } else if (self.color == dat_color) {
+            circular_array::detail::CheckCntr_(self.ca);
+        } else {
+            ZETA_Core_DebugUtils_Diag_Unreachable();
         }
     }
 
-    constexpr void Store(Seg<en_staging>* seg) const {
+    constexpr void LoadNull(this auto& self) {
+        self.is_null         = true;
+        self.is_barrier_node = false;
+        self.is_normal_seg   = false;
+
+        self.is_dirty = false;
+
+        self.n   = nullptr;
+        self.seg = nullptr;
+
+        self.ca.elem_cnt = 0;
+        self.elem_vac    = 0;
+    }
+
+    constexpr void LoadBarrier(this auto& self, Node<en_staging>* n) {
+        self.is_null         = false;
+        self.is_barrier_node = true;
+        self.is_normal_seg   = false;
+
+        self.is_dirty = false;
+
+        self.n   = n;
+        self.seg = nullptr;
+
+        self.ca.elem_cnt = 0;
+        self.elem_vac    = 0;
+    }
+
+    constexpr void LoadNormalSeg(this auto& self, Seg<en_staging>* seg) {
+        self.is_null         = false;
+        self.is_barrier_node = false;
+        self.is_normal_seg   = true;
+
+        self.is_dirty = false;
+
+        self.n   = &seg->n;
+        self.seg = seg;
+
+        self.color = (GetNColor_)(&seg->n);
+
+        if (self.color == ref_color) {
+            self.ref_beg     = seg->ref.beg;
+            self.ca.elem_cnt = seg->ref.elem_cnt;
+            self.elem_vac =
+                self.ca.slot_cnt -
+                comparison_utils::BasicMin(seg->ref.elem_cnt, self.ca.slot_cnt);
+        } else {
+            self.ca.data     = static_cast<Elem*>(seg->dat.data);
+            self.ca.elem_cnt = seg->dat.elem_cnt;
+            self.ca.rot      = seg->dat.rot;
+            self.elem_vac    = self.ca.slot_cnt - self.ca.elem_cnt;
+        }
+    }
+
+    constexpr void Store(this auto const& self, Seg<en_staging>* seg) {
+        self.AssertIsValid();
+        ZETA_Core_DebugUtils_Diag_PromiseAssert(self.is_normal_seg);
+
         ZETA_Core_DebugUtils_Diag_PromiseAssert(seg != nullptr);
-        ZETA_Core_DebugUtils_Diag_PromiseAssert(!this->is_null);
 
         bin_tree::AddDiffSize(
-            &seg->n, this->ca.elem_cnt - ((GetNColor_)(&seg->n) == ref_color
-                                              ? seg->ref.elem_cnt
-                                              : seg->dat.elem_cnt));
+            &seg->n, self.ca.elem_cnt - ((GetNColor_)(&seg->n) == ref_color
+                                             ? seg->ref.elem_cnt
+                                             : seg->dat.elem_cnt));
 
-        (SetNColor_)(&seg->n, this->color);
+        (SetNColor_)(&seg->n, self.color);
 
-        if (this->color == ref_color) {
-            seg->ref.beg      = this->ref_beg;
-            seg->ref.elem_cnt = this->ca.elem_cnt;
+        if (self.color == ref_color) {
+            seg->ref.beg      = self.ref_beg;
+            seg->ref.elem_cnt = self.ca.elem_cnt;
         } else {
-            seg->dat.data     = this->ca.data;
-            seg->dat.elem_cnt = static_cast<unsigned short>(this->ca.elem_cnt);
-            seg->dat.rot      = static_cast<unsigned short>(this->ca.rot);
+            seg->dat.data     = self.ca.data;
+            seg->dat.elem_cnt = static_cast<unsigned short>(self.ca.elem_cnt);
+            seg->dat.rot      = static_cast<unsigned short>(self.ca.rot);
         }
     }
 
-    constexpr void Store() const { this->Store(this->seg); }
+    constexpr void Store(this auto const& self) { self.Store(self.seg); }
 };
 
 template <CntrWorkTplParamList>
 constexpr void CheckCntrSegWorkMatched_(
     CntrWork_<CntrWorkTplArgList> const& self_work,
     SegWork_<en_staging, Elem> const& seg_work) {
+    seg_work.AssertIsValid();
+
     ZETA_Core_DebugUtils_Diag_PromiseAssert(seg_work.ca.elem_stride ==
                                             sizeof(Elem));
+
     ZETA_Core_DebugUtils_Diag_PromiseAssert(seg_work.ca.slot_cnt ==
                                             self_work.seg_elem_slot_cnt);
 }
@@ -405,6 +499,14 @@ constexpr void MaterializeRefSeg_(
     CntrWork_<CntrWorkTplArgList> const& self_work,
     SegWork_<en_staging, Elem>& seg_work) {
     if constexpr (en_staging) {
+        if constexpr (mat_policy == MaterializationPolicy::Conservative) {
+            ZETA_Core_DebugUtils_Diag_Unreachable();
+        } else if constexpr (mat_policy ==
+                             MaterializationPolicy::Opportunistic) {
+        } else {
+            static_assert(false);
+        }
+
         using OriginCursor =
             typename CntrWork_<CntrWorkTplArgList>::OriginCursor;
 
@@ -415,7 +517,9 @@ constexpr void MaterializeRefSeg_(
 
         auto& data_alctr{ self_work.data_alctr };
 
-        ZETA_Core_DebugUtils_Diag_PromiseAssert(!seg_work.is_null);
+        seg_work.AssertIsValid();
+
+        ZETA_Core_DebugUtils_Diag_PromiseAssert(seg_work.is_normal_seg);
         ZETA_Core_DebugUtils_Diag_PromiseAssert(seg_work.color == ref_color);
         ZETA_Core_DebugUtils_Diag_PromiseAssert(seg_work.ca.elem_cnt <=
                                                 seg_elem_slot_cnt);
@@ -440,6 +544,8 @@ constexpr void MaterializeRefSeg_(
         seg_work.color    = dat_color;
         seg_work.ca.data  = data;
         seg_work.ca.rot   = 0;
+
+        seg_work.AssertIsValid();
     }
 }
 
@@ -451,8 +557,19 @@ constexpr void AugMaterializeRefSeg_(
     SegWork_<en_staging, Elem>& seg_work, size_t l_cnt, size_t ins_cnt,
     size_t r_cnt, AcceptorInstOrRef&& acceptor, ProviderInstOrRef&& provider) {
     if constexpr (en_staging) {
+        if constexpr (mat_policy == MaterializationPolicy::Conservative) {
+            ZETA_Core_DebugUtils_Diag_Unreachable();
+        } else if constexpr (mat_policy ==
+                             MaterializationPolicy::Opportunistic) {
+        } else {
+            static_assert(false);
+        }
+
         using OriginCursor =
             typename CntrWork_<CntrWorkTplArgList>::OriginCursor;
+
+        ZETA_Core_DebugUtils_Diag_PromiseAssert(
+            mat_policy == MaterializationPolicy::Opportunistic);
 
         size_t data_size{ self_work.data_size };
 
@@ -460,7 +577,9 @@ constexpr void AugMaterializeRefSeg_(
 
         auto& data_alctr{ self_work.data_alctr };
 
-        ZETA_Core_DebugUtils_Diag_PromiseAssert(!seg_work.is_null);
+        seg_work.AssertIsValid();
+
+        ZETA_Core_DebugUtils_Diag_PromiseAssert(seg_work.is_normal_seg);
         ZETA_Core_DebugUtils_Diag_PromiseAssert(seg_work.color == ref_color);
         ZETA_Core_DebugUtils_Diag_PromiseAssert(l_cnt + ins_cnt + r_cnt <=
                                                 seg_work.ca.slot_cnt);
@@ -564,6 +683,8 @@ constexpr void AugMaterializeRefSeg_(
         seg_work.ca.elem_cnt = l_cnt + ins_cnt + r_cnt;
         seg_work.ca.rot      = 0;
         seg_work.elem_vac    = seg_work.ca.slot_cnt - seg_work.ca.elem_cnt;
+
+        seg_work.AssertIsValid();
     }
 }
 
@@ -579,8 +700,11 @@ constexpr void SegShoveL_(CntrWork_<CntrWorkTplArgList> const& self_work,
 
     auto& origin{ self_work.origin };
 
-    ZETA_Core_DebugUtils_Diag_PromiseAssert(!l_seg_work.is_null);
-    ZETA_Core_DebugUtils_Diag_PromiseAssert(!r_seg_work.is_null);
+    l_seg_work.AssertIsValid();
+    r_seg_work.AssertIsValid();
+
+    ZETA_Core_DebugUtils_Diag_PromiseAssert(l_seg_work.is_normal_seg);
+    ZETA_Core_DebugUtils_Diag_PromiseAssert(r_seg_work.is_normal_seg);
 
     ZETA_Core_DebugUtils_Diag_PromiseAssert(0 < shove_cnt);
     ZETA_Core_DebugUtils_Diag_PromiseAssert(shove_cnt <=
@@ -620,6 +744,9 @@ constexpr void SegShoveL_(CntrWork_<CntrWorkTplArgList> const& self_work,
     }
 
     l_seg_work.elem_vac = seg_elem_slot_cnt - l_seg_work.ca.elem_cnt;
+
+    l_seg_work.AssertIsValid();
+    r_seg_work.AssertIsValid();
 }
 
 template <CntrWorkTplParamList>
@@ -634,8 +761,11 @@ constexpr void SegShoveR_(CntrWork_<CntrWorkTplArgList> const& self_work,
 
     auto& origin{ self_work.origin };
 
-    ZETA_Core_DebugUtils_Diag_PromiseAssert(!l_seg_work.is_null);
-    ZETA_Core_DebugUtils_Diag_PromiseAssert(!r_seg_work.is_null);
+    l_seg_work.AssertIsValid();
+    r_seg_work.AssertIsValid();
+
+    ZETA_Core_DebugUtils_Diag_PromiseAssert(l_seg_work.is_normal_seg);
+    ZETA_Core_DebugUtils_Diag_PromiseAssert(r_seg_work.is_normal_seg);
 
     ZETA_Core_DebugUtils_Diag_PromiseAssert(0 < shove_cnt);
     ZETA_Core_DebugUtils_Diag_PromiseAssert(shove_cnt <=
@@ -675,6 +805,9 @@ constexpr void SegShoveR_(CntrWork_<CntrWorkTplArgList> const& self_work,
     }
 
     r_seg_work.elem_vac = seg_elem_slot_cnt - r_seg_work.ca.elem_cnt;
+
+    l_seg_work.AssertIsValid();
+    r_seg_work.AssertIsValid();
 }
 
 template <CntrWorkTplParamList,
@@ -697,8 +830,11 @@ constexpr void SegInsertShoveL_(CntrWork_<CntrWorkTplArgList> const& self_work,
 
     auto& data_alctr{ self_work.data_alctr };
 
-    ZETA_Core_DebugUtils_Diag_PromiseAssert(!l_seg_work.is_null);
-    ZETA_Core_DebugUtils_Diag_PromiseAssert(!r_seg_work.is_null);
+    l_seg_work.AssertIsValid();
+    r_seg_work.AssertIsValid();
+
+    ZETA_Core_DebugUtils_Diag_PromiseAssert(l_seg_work.is_normal_seg);
+    ZETA_Core_DebugUtils_Diag_PromiseAssert(r_seg_work.is_normal_seg);
 
     size_t l_vac{ l_seg_work.elem_vac };
     size_t r_vac{ r_seg_work.elem_vac };
@@ -726,8 +862,10 @@ constexpr void SegInsertShoveL_(CntrWork_<CntrWorkTplArgList> const& self_work,
                                    ins_cnt, shove_cnt, provider);
 
         l_seg_work.elem_vac = seg_elem_slot_cnt - l_seg_work.ca.elem_cnt;
-
         r_seg_work.elem_vac = seg_elem_slot_cnt - r_seg_work.ca.elem_cnt;
+
+        l_seg_work.AssertIsValid();
+        r_seg_work.AssertIsValid();
 
         return;
     }
@@ -765,6 +903,9 @@ constexpr void SegInsertShoveL_(CntrWork_<CntrWorkTplArgList> const& self_work,
         r_seg_work.elem_vac =
             seg_elem_slot_cnt - comparison_utils::BasicMin(
                                     r_seg_work.ca.elem_cnt, seg_elem_slot_cnt);
+
+        l_seg_work.AssertIsValid();
+        r_seg_work.AssertIsValid();
 
         return;
     }
@@ -814,6 +955,9 @@ constexpr void SegInsertShoveL_(CntrWork_<CntrWorkTplArgList> const& self_work,
     r_seg_work.ca.elem_cnt += ins_cnt - shove_cnt;
     r_seg_work.ca.rot   = 0;
     r_seg_work.elem_vac = seg_elem_slot_cnt - r_seg_work.ca.elem_cnt;
+
+    l_seg_work.AssertIsValid();
+    r_seg_work.AssertIsValid();
 }
 
 template <CntrWorkTplParamList,
@@ -823,9 +967,6 @@ constexpr void SegInsertShoveR_(CntrWork_<CntrWorkTplArgList> const& self_work,
                                 SegWork_<en_staging, Elem>& r_seg_work,
                                 size_t lr_cnt, size_t ins_cnt, size_t shove_cnt,
                                 ProviderInstOrRef&& provider) {
-    (CheckCntrSegWorkMatched_)(self_work, l_seg_work);
-    (CheckCntrSegWorkMatched_)(self_work, r_seg_work);
-
     using Origin = typename CntrWork_<CntrWorkTplArgList>::Origin;
 
     size_t seg_elem_slot_cnt{ self_work.seg_elem_slot_cnt };
@@ -836,8 +977,11 @@ constexpr void SegInsertShoveR_(CntrWork_<CntrWorkTplArgList> const& self_work,
 
     auto& data_alctr{ self_work.data_alctr };
 
-    ZETA_Core_DebugUtils_Diag_PromiseAssert(!l_seg_work.is_null);
-    ZETA_Core_DebugUtils_Diag_PromiseAssert(!r_seg_work.is_null);
+    l_seg_work.AssertIsValid();
+    r_seg_work.AssertIsValid();
+
+    ZETA_Core_DebugUtils_Diag_PromiseAssert(l_seg_work.is_normal_seg);
+    ZETA_Core_DebugUtils_Diag_PromiseAssert(r_seg_work.is_normal_seg);
 
     size_t l_vac{ l_seg_work.elem_vac };
     size_t r_vac{ r_seg_work.elem_vac };
@@ -864,6 +1008,9 @@ constexpr void SegInsertShoveR_(CntrWork_<CntrWorkTplArgList> const& self_work,
 
         l_seg_work.elem_vac = seg_elem_slot_cnt - l_seg_work.ca.elem_cnt;
         r_seg_work.elem_vac = seg_elem_slot_cnt - r_seg_work.ca.elem_cnt;
+
+        l_seg_work.AssertIsValid();
+        r_seg_work.AssertIsValid();
 
         return;
     }
@@ -907,6 +1054,9 @@ constexpr void SegInsertShoveR_(CntrWork_<CntrWorkTplArgList> const& self_work,
                                     l_seg_work.ca.elem_cnt, seg_elem_slot_cnt);
 
         r_seg_work.elem_vac = seg_elem_slot_cnt - r_seg_work.ca.elem_cnt;
+
+        l_seg_work.AssertIsValid();
+        r_seg_work.AssertIsValid();
 
         return;
     }
@@ -962,6 +1112,9 @@ constexpr void SegInsertShoveR_(CntrWork_<CntrWorkTplArgList> const& self_work,
     l_seg_work.elem_vac = seg_elem_slot_cnt - l_seg_work.ca.elem_cnt;
 
     r_seg_work.elem_vac = seg_elem_slot_cnt - r_seg_work.ca.elem_cnt;
+
+    l_seg_work.AssertIsValid();
+    r_seg_work.AssertIsValid();
 }
 
 template <CntrWorkTplParamList,
@@ -971,14 +1124,14 @@ constexpr void SegEraseShoveL_(CntrWork_<CntrWorkTplArgList> const& self_work,
                                SegWork_<en_staging, Elem>& r_seg_work,
                                size_t rl_cnt, size_t ers_cnt, size_t shove_cnt,
                                AcceptorInstOrRef&& acceptor) {
-    (CheckCntrSegWorkMatched_)(self_work, l_seg_work);
-    (CheckCntrSegWorkMatched_)(self_work, r_seg_work);
-
     using Origin = typename CntrWork_<CntrWorkTplArgList>::Origin;
 
     size_t seg_elem_slot_cnt{ self_work.seg_elem_slot_cnt };
 
     auto& origin{ self_work.origin };
+
+    l_seg_work.AssertIsValid();
+    r_seg_work.AssertIsValid();
 
     size_t l_vac{ seg_elem_slot_cnt - l_seg_work.ca.elem_cnt };
 
@@ -1003,6 +1156,9 @@ constexpr void SegEraseShoveL_(CntrWork_<CntrWorkTplArgList> const& self_work,
 
         l_seg_work.elem_vac = seg_elem_slot_cnt - l_seg_work.ca.elem_cnt;
         r_seg_work.elem_vac = seg_elem_slot_cnt - r_seg_work.ca.elem_cnt;
+
+        l_seg_work.AssertIsValid();
+        r_seg_work.AssertIsValid();
 
         return;
     }
@@ -1040,6 +1196,9 @@ constexpr void SegEraseShoveL_(CntrWork_<CntrWorkTplArgList> const& self_work,
     r_seg_work.elem_vac =
         seg_elem_slot_cnt -
         comparison_utils::BasicMin(r_seg_work.ca.elem_cnt, seg_elem_slot_cnt);
+
+    l_seg_work.AssertIsValid();
+    r_seg_work.AssertIsValid();
 }
 
 template <CntrWorkTplParamList,
@@ -1055,8 +1214,8 @@ constexpr void SegEraseShoveR_(CntrWork_<CntrWorkTplArgList> const& self_work,
 
     auto& origin{ self_work.origin };
 
-    (CheckCntrSegWorkMatched_)(self_work, l_seg_work);
-    (CheckCntrSegWorkMatched_)(self_work, r_seg_work);
+    l_seg_work.AssertIsValid();
+    r_seg_work.AssertIsValid();
 
     size_t r_vac{ seg_elem_slot_cnt - r_seg_work.ca.elem_cnt };
 
@@ -1081,6 +1240,9 @@ constexpr void SegEraseShoveR_(CntrWork_<CntrWorkTplArgList> const& self_work,
 
         l_seg_work.elem_vac = seg_elem_slot_cnt - l_seg_work.ca.elem_cnt;
         r_seg_work.elem_vac = seg_elem_slot_cnt - r_seg_work.ca.elem_cnt;
+
+        l_seg_work.AssertIsValid();
+        r_seg_work.AssertIsValid();
 
         return;
     }
@@ -1130,6 +1292,9 @@ constexpr void SegEraseShoveR_(CntrWork_<CntrWorkTplArgList> const& self_work,
         comparison_utils::BasicMin(l_seg_work.ca.elem_cnt, seg_elem_slot_cnt);
 
     r_seg_work.elem_vac = seg_elem_slot_cnt - r_seg_work.ca.elem_cnt;
+
+    l_seg_work.AssertIsValid();
+    r_seg_work.AssertIsValid();
 }
 
 template <CntrWorkTplParamList>
@@ -1147,11 +1312,22 @@ constexpr utils::Choose2Result Merge2_(
 
     auto& data_alctr{ self_work.data_alctr };
 
-    ZETA_Core_DebugUtils_Diag_PromiseAssert(!l_seg_work.is_null);
-    ZETA_Core_DebugUtils_Diag_PromiseAssert(!r_seg_work.is_null);
+    l_seg_work.AssertIsValid();
+    r_seg_work.AssertIsValid();
+
+    ZETA_Core_DebugUtils_Diag_PromiseAssert(l_seg_work.is_normal_seg);
+    ZETA_Core_DebugUtils_Diag_PromiseAssert(r_seg_work.is_normal_seg);
 
     ZETA_Core_DebugUtils_Diag_PromiseAssert(0 < l_seg_work.ca.elem_cnt);
     ZETA_Core_DebugUtils_Diag_PromiseAssert(0 < r_seg_work.ca.elem_cnt);
+
+    if constexpr (mat_policy == MaterializationPolicy::Conservative) {
+        ZETA_Core_DebugUtils_Diag_PromiseAssert(l_seg_work.color == dat_color);
+        ZETA_Core_DebugUtils_Diag_PromiseAssert(l_seg_work.color == dat_color);
+    } else if constexpr (mat_policy == MaterializationPolicy::Opportunistic) {
+    } else {
+        static_assert(false);
+    }
 
     unsigned long long random_seed{ utils::GetRandom() };
 
@@ -1211,6 +1387,9 @@ constexpr utils::Choose2Result Merge2_(
         l_seg_work.is_dirty = true;
         r_seg_work.is_dirty = true;
 
+        l_seg_work.AssertIsValid();
+        r_seg_work.AssertIsValid();
+
         return side;
     }
 
@@ -1240,6 +1419,9 @@ constexpr utils::Choose2Result Merge2_(
     default: ZETA_Core_DebugUtils_Diag_Unreachable();
     }
 
+    l_seg_work.AssertIsValid();
+    r_seg_work.AssertIsValid();
+
     return side;
 }
 
@@ -1261,17 +1443,17 @@ struct ElemCntBalancer_ {
         this->err = 0;
     }
 
-    constexpr size_t Fetch() {
-        ZETA_Core_DebugUtils_Diag_PromiseAssert(0 < this->res_seg_cnt);
+    constexpr size_t Fetch(this auto& self) {
+        ZETA_Core_DebugUtils_Diag_PromiseAssert(0 < self.res_seg_cnt);
 
-        --this->res_seg_cnt;
-        this->err += this->res;
+        --self.res_seg_cnt;
+        self.err += self.res;
 
-        if (this->err < this->total_seg_cnt) { return this->base_seg_elem_cnt; }
+        if (self.err < self.total_seg_cnt) { return self.base_seg_elem_cnt; }
 
-        this->err -= this->total_seg_cnt;
+        self.err -= self.total_seg_cnt;
 
-        return this->base_seg_elem_cnt + 1;
+        return self.base_seg_elem_cnt + 1;
     }
 };
 
@@ -2097,22 +2279,30 @@ constexpr void ReadWrite_  // NOLINT(misc-use-internal-linkage)
             size_t needed_seg_cnt{ integral_math::CeilDiv(cnt_b,
                                                           seg_elem_slot_cnt) };
 
-            if (integral_math::CeilDiv(seg_elem_cnt, seg_elem_slot_cnt) ==
-                needed_seg_cnt) {
+            if ((mat_policy == MaterializationPolicy::Opportunistic ||
+                 (cnt_a == 0 && cnt_c == 0)) &&
+                integral_math::CeilDiv(seg_elem_cnt, seg_elem_slot_cnt) ==
+                    needed_seg_cnt) {
                 goto WRITE;
             }
 
             {
-                bool mat_ab_is_ok{ integral_math::CeilDiv(cnt_a + cnt_b,
-                                                          seg_elem_slot_cnt) ==
-                                   needed_seg_cnt };
+                bool mat_ab_en{
+                    (mat_policy == MaterializationPolicy::Opportunistic ||
+                     cnt_a == 0) &&
+                    integral_math::CeilDiv(cnt_a + cnt_b, seg_elem_slot_cnt) ==
+                        needed_seg_cnt
+                };
 
-                bool mat_bc_is_ok{ integral_math::CeilDiv(cnt_c + cnt_b,
-                                                          seg_elem_slot_cnt) ==
-                                   needed_seg_cnt };
+                bool mat_bc_en{
+                    (mat_policy == MaterializationPolicy::Opportunistic ||
+                     cnt_c == 0) &&
+                    integral_math::CeilDiv(cnt_c + cnt_b, seg_elem_slot_cnt) ==
+                        needed_seg_cnt
+                };
 
-                switch (static_cast<unsigned>(mat_ab_is_ok) * 0b10 +
-                        static_cast<unsigned>(mat_bc_is_ok) * 0b01) {
+                switch (static_cast<unsigned>(mat_ab_en) * 0b10 +
+                        static_cast<unsigned>(mat_bc_en) * 0b01) {
                 case 0b00: goto MAT_B;
                 case 0b01: goto MAT_BC;
                 case 0b10: goto MAT_AB;
@@ -2399,9 +2589,6 @@ constexpr void Insert_(CntrWork_<CntrWorkTplArgList>& self_work,
 
     unsigned long long random_seed{ utils::GetRandom() };
 
-    Node<en_staging>* l_n;
-    Node<en_staging>* r_n;
-
     SegWork_<en_staging, Elem> l_seg_work;
     SegWork_<en_staging, Elem> m_seg_work;
     SegWork_<en_staging, Elem> r_seg_work;
@@ -2410,297 +2597,63 @@ constexpr void Insert_(CntrWork_<CntrWorkTplArgList>& self_work,
     m_seg_work.SetBasics(seg_elem_slot_cnt);
     r_seg_work.SetBasics(seg_elem_slot_cnt);
 
-    if (seg_idx == 0) {
-        /*
+    size_t ml_elem_cnt{ 0 };
+    size_t mr_elem_cnt{ 0 };
 
-        if the insertion point is between segments, the state has already be a
-        nice form to insert (optionally) new segments to store more data.
+    if (m_n != rb) {
+        m_seg_work.LoadNormalSeg((NToSeg_)(m_n));
 
-        */
+        ml_elem_cnt = seg_idx;
+        mr_elem_cnt = m_seg_work.ca.elem_cnt - seg_idx;
+    }
 
-        l_n = bin_tree::StepL(m_n);
+    struct {
+        bool en;
+        size_t shove_cnt;
+    } insert_into_l_m_vars, insert_into_m_r_vars;
 
-        r_n = m_n;
+    auto insert_into_l_m{ [                                             //
+                              &self_work, pos_cursor, &cnt, &provider,  //
+                              dst_cursor,                               //
+                              end_idx,                                  //
+                              &l_seg_work, &m_seg_work,                 //
+                              ml_elem_cnt, mr_elem_cnt,                 //
+                              &insert_into_l_m_vars                     //
+    ]() {
+        // use l + m to hold all old + new data
 
-        m_n = nullptr;
-        m_seg_work.SetNull();
+        (SegInsertShoveL_)(self_work, l_seg_work, m_seg_work, ml_elem_cnt, cnt,
+                           insert_into_l_m_vars.shove_cnt, provider);
 
-        if (l_n == lb) {
-            l_seg_work.SetNull();
+        l_seg_work.Store();
+        m_seg_work.Store();
+
+        if (m_seg_work.ca.elem_cnt < cnt + mr_elem_cnt) {
+            pos_cursor->n       = l_seg_work.n;
+            pos_cursor->seg_idx = l_seg_work.ca.elem_cnt +
+                                  m_seg_work.ca.elem_cnt - cnt - mr_elem_cnt;
+            pos_cursor->elem_ptr_is_resolved = true;
+            pos_cursor->elem_ptr             = ({
+                resolving::Packet<Elem, Elem> tmp{
+                    resolving::Packet<Elem, Elem>::MakeRef()
+                };
+
+                seq_cntr::Refer(l_seg_work.ca, pos_cursor->seg_idx, nullptr,
+                                &tmp);
+
+                tmp.dst_ref.ptr;
+            });
         } else {
-            l_seg_work.Load((NToSeg_)(l_n));
-        }
+            pos_cursor->n       = m_seg_work.n;
+            pos_cursor->seg_idx = m_seg_work.ca.elem_cnt - cnt - mr_elem_cnt;
 
-        if (r_n == rb) {
-            r_seg_work.SetNull();
-        } else {
-            r_seg_work.Load((NToSeg_)(r_n));
-        }
-    } else {
-        m_seg_work.Load((NToSeg_)(m_n));
-
-        size_t ml_elem_cnt{ seg_idx };
-        size_t mr_elem_cnt{ m_seg_work.ca.elem_cnt - seg_idx };
-
-        if (cnt <= m_seg_work.elem_vac) {
             if (m_seg_work.color == ref_color) {
-                (AugMaterializeRefSeg_)(
-                    self_work, m_seg_work, ml_elem_cnt, cnt, mr_elem_cnt,
-                    seq_endpoint::acceptor::BasicAcceptor{}, provider);
-
+                pos_cursor->elem_ptr_is_resolved = false;
+                pos_cursor->elem_ptr             = nullptr;
+            } else {
                 pos_cursor->elem_ptr_is_resolved = true;
 
                 pos_cursor->elem_ptr = ({
-                    resolving::Packet<Elem, Elem> tmp{
-                        resolving::Packet<Elem, Elem>::MakeRef()
-                    };
-
-                    seq_cntr::Refer(m_seg_work.ca, ml_elem_cnt, nullptr, &tmp);
-
-                    tmp.dst_ref.ptr;
-                });
-            } else {
-                m_seg_work.ca.IdxInsert(ml_elem_cnt, cnt, provider);
-
-                pos_cursor->elem_ptr_is_resolved = true;
-
-                pos_cursor->elem_ptr = ({
-                    resolving::Packet<Elem, Elem> tmp{
-                        resolving::Packet<Elem, Elem>::MakeRef()
-                    };
-
-                    seq_cntr::Refer(m_seg_work.ca, ml_elem_cnt, nullptr, &tmp);
-
-                    tmp.dst_ref.ptr;
-                });
-            }
-
-            m_seg_work.Store();
-
-            if (dst_cursor != nullptr) {
-                dst_cursor->idx                  = end_idx;
-                dst_cursor->n                    = m_n;
-                dst_cursor->seg_idx              = ml_elem_cnt + cnt;
-                dst_cursor->elem_ptr_is_resolved = true;
-                dst_cursor->elem_ptr             = ({
-                    resolving::Packet<Elem, Elem> tmp{
-                        resolving::Packet<Elem, Elem>::MakeRef()
-                    };
-
-                    seq_cntr::Refer(m_seg_work.ca, ml_elem_cnt + cnt, nullptr,
-                                    &tmp);
-
-                    tmp.dst_ref.ptr;
-                });
-
-#if ZETA_Core_DebugEnable
-                dst_cursor->stamp = self_work.stamp;
-#endif
-            }
-
-            return;
-        }
-
-        l_n = bin_tree::StepL(m_n);
-        r_n = bin_tree::StepR(m_n);
-
-        if (l_n == lb) {
-            l_seg_work.SetNull();
-        } else {
-            l_seg_work.Load((NToSeg_)(l_n));
-        }
-
-        if (r_n == rb) {
-            r_seg_work.SetNull();
-        } else {
-            r_seg_work.Load((NToSeg_)(r_n));
-        }
-
-        struct {
-            bool is_ok;
-            size_t shove_cnt;
-        } insert_into_l_m_vars, insert_into_m_r_vars;
-
-        if (m_seg_work.color == ref_color) {
-            insert_into_l_m_vars.is_ok =
-                ml_elem_cnt + cnt <= l_seg_work.elem_vac;
-
-            if (insert_into_l_m_vars.is_ok) {
-                insert_into_l_m_vars.shove_cnt = ml_elem_cnt + cnt;
-            }
-
-            insert_into_m_r_vars.is_ok =
-                mr_elem_cnt + cnt <= r_seg_work.elem_vac;
-
-            if (insert_into_m_r_vars.is_ok) {
-                insert_into_m_r_vars.shove_cnt = cnt + mr_elem_cnt;
-            }
-        } else {
-            insert_into_l_m_vars.is_ok =
-                cnt <= l_seg_work.elem_vac + m_seg_work.elem_vac;
-
-            if (insert_into_l_m_vars.is_ok) {
-                insert_into_l_m_vars.shove_cnt =
-                    (m_seg_work.ca.elem_cnt + cnt - l_seg_work.ca.elem_cnt) / 2;
-            }
-
-            insert_into_m_r_vars.is_ok =
-                cnt <= m_seg_work.elem_vac + r_seg_work.elem_vac;
-
-            if (insert_into_m_r_vars.is_ok) {
-                insert_into_m_r_vars.shove_cnt =
-                    (m_seg_work.ca.elem_cnt + cnt - r_seg_work.ca.elem_cnt) / 2;
-            }
-        }
-
-        // choose the better side to insert
-
-        switch (({
-            bool cond_l{ insert_into_l_m_vars.is_ok &&
-                         l_seg_work.ca.elem_cnt <= r_seg_work.ca.elem_cnt };
-
-            bool cond_r{ insert_into_m_r_vars.is_ok &&
-                         r_seg_work.ca.elem_cnt <= l_seg_work.ca.elem_cnt };
-
-            if (!cond_l && !cond_r) { goto SPLIT_M; }
-
-            utils::Choose2(cond_l, cond_r, &random_seed);
-        })) {
-        case utils::Choose2Result::Case0: goto INSERT_INTO_L_M;
-        case utils::Choose2Result::Case1: goto INSERT_INTO_M_R;
-        default: ZETA_Core_DebugUtils_Diag_Unreachable();
-        }
-
-    INSERT_INTO_L_M:
-        {
-            // use l + m to hold all old + new data
-
-            (SegInsertShoveL_)(self_work, l_seg_work, m_seg_work, ml_elem_cnt,
-                               cnt, insert_into_l_m_vars.shove_cnt, provider);
-
-            l_seg_work.Store();
-            m_seg_work.Store();
-
-            if (m_seg_work.ca.elem_cnt < cnt + mr_elem_cnt) {
-                pos_cursor->n       = l_n;
-                pos_cursor->seg_idx = l_seg_work.ca.elem_cnt +
-                                      m_seg_work.ca.elem_cnt - cnt -
-                                      mr_elem_cnt;
-                pos_cursor->elem_ptr_is_resolved = true;
-                pos_cursor->elem_ptr             = ({
-                    resolving::Packet<Elem, Elem> tmp{
-                        resolving::Packet<Elem, Elem>::MakeRef()
-                    };
-
-                    seq_cntr::Refer(l_seg_work.ca, pos_cursor->seg_idx, nullptr,
-                                    &tmp);
-
-                    tmp.dst_ref.ptr;
-                });
-            } else {
-                pos_cursor->n = m_n;
-                pos_cursor->seg_idx =
-                    m_seg_work.ca.elem_cnt - cnt - mr_elem_cnt;
-
-                if (m_seg_work.color == ref_color) {
-                    pos_cursor->elem_ptr_is_resolved = false;
-                    pos_cursor->elem_ptr             = nullptr;
-                } else {
-                    pos_cursor->elem_ptr_is_resolved = true;
-
-                    pos_cursor->elem_ptr = ({
-                        resolving::Packet<Elem, Elem> tmp{
-                            resolving::Packet<Elem, Elem>::MakeRef()
-                        };
-
-                        seq_cntr::Refer(m_seg_work.ca, pos_cursor->seg_idx,
-                                        nullptr, &tmp);
-
-                        tmp.dst_ref.ptr;
-                    });
-                }
-            }
-
-            if (dst_cursor == nullptr) { return; }
-
-            dst_cursor->idx = end_idx;
-
-            if (m_seg_work.ca.elem_cnt < mr_elem_cnt) {
-                dst_cursor->n       = l_n;
-                dst_cursor->seg_idx = l_seg_work.ca.elem_cnt +
-                                      m_seg_work.ca.elem_cnt - mr_elem_cnt;
-                dst_cursor->elem_ptr_is_resolved = true;
-                dst_cursor->elem_ptr             = ({
-                    resolving::Packet<Elem, Elem> tmp{
-                        resolving::Packet<Elem, Elem>::MakeRef()
-                    };
-
-                    seq_cntr::Refer(l_seg_work.ca, dst_cursor->seg_idx, nullptr,
-                                    &tmp);
-
-                    tmp.dst_ref.ptr;
-                });
-            } else {
-                dst_cursor->n       = m_n;
-                dst_cursor->seg_idx = m_seg_work.ca.elem_cnt - mr_elem_cnt;
-
-                if (m_seg_work.color == ref_color) {
-                    dst_cursor->elem_ptr_is_resolved = false;
-                    dst_cursor->elem_ptr             = nullptr;
-                } else {
-                    dst_cursor->elem_ptr_is_resolved = true;
-
-                    dst_cursor->elem_ptr = ({
-                        resolving::Packet<Elem, Elem> tmp{
-                            resolving::Packet<Elem, Elem>::MakeRef()
-                        };
-
-                        seq_cntr::Refer(m_seg_work.ca, dst_cursor->seg_idx,
-                                        nullptr, &tmp);
-
-                        tmp.dst_ref.ptr;
-                    });
-                }
-            }
-
-#if ZETA_Core_DebugEnable
-            dst_cursor->stamp = self_work.stamp;
-#endif
-
-            return;
-        }
-
-    INSERT_INTO_M_R:
-        {
-            // use m + r to hold all old + new data
-
-            /*
-
-            m_seg_work.elem_vac = seg_elem_slot_cnt - m_seg_work.ca.elem_cnt
-            r_seg_work.elem_vac = seg_elem_slot_cnt - r_seg_work.ca.elem_cnt
-
-            cnt <= m_seg_work.elem_vac + r_seg_work.elem_vac
-
-            shove_cnt = (m_seg_work.ca.elem_cnt + cnt - r_seg_work.ca.elem_cnt)
-            / 2
-
-            =>
-
-            shove_cnt <= r_seg_work.elem_vac ?
-
-            */
-
-            (SegInsertShoveR_)(self_work, m_seg_work, r_seg_work, mr_elem_cnt,
-                               cnt, insert_into_m_r_vars.shove_cnt, provider);
-
-            m_seg_work.Store();
-            r_seg_work.Store();
-
-            if (ml_elem_cnt < m_seg_work.ca.elem_cnt) {
-                pos_cursor->n                    = m_n;
-                pos_cursor->seg_idx              = ml_elem_cnt;
-                pos_cursor->elem_ptr_is_resolved = true;
-                pos_cursor->elem_ptr             = ({
                     resolving::Packet<Elem, Elem> tmp{
                         resolving::Packet<Elem, Elem>::MakeRef()
                     };
@@ -2710,31 +2663,39 @@ constexpr void Insert_(CntrWork_<CntrWorkTplArgList>& self_work,
 
                     tmp.dst_ref.ptr;
                 });
-            } else {
-                pos_cursor->n       = r_n;
-                pos_cursor->seg_idx = ml_elem_cnt - m_seg_work.ca.elem_cnt;
-                pos_cursor->elem_ptr_is_resolved = true;
-                pos_cursor->elem_ptr             = ({
-                    resolving::Packet<Elem, Elem> tmp{
-                        resolving::Packet<Elem, Elem>::MakeRef()
-                    };
-
-                    seq_cntr::Refer(r_seg_work.ca, pos_cursor->seg_idx, nullptr,
-                                    &tmp);
-
-                    tmp.dst_ref.ptr;
-                });
             }
+        }
 
-            if (dst_cursor == nullptr) { return; }
+        if (dst_cursor == nullptr) { return; }
 
-            dst_cursor->idx = end_idx;
+        dst_cursor->idx = end_idx;
 
-            if (ml_elem_cnt + cnt < m_seg_work.ca.elem_cnt) {
-                dst_cursor->n                    = m_n;
-                dst_cursor->seg_idx              = ml_elem_cnt + cnt;
+        if (m_seg_work.ca.elem_cnt < mr_elem_cnt) {
+            dst_cursor->n = l_seg_work.n;
+            dst_cursor->seg_idx =
+                l_seg_work.ca.elem_cnt + m_seg_work.ca.elem_cnt - mr_elem_cnt;
+            dst_cursor->elem_ptr_is_resolved = true;
+            dst_cursor->elem_ptr             = ({
+                resolving::Packet<Elem, Elem> tmp{
+                    resolving::Packet<Elem, Elem>::MakeRef()
+                };
+
+                seq_cntr::Refer(l_seg_work.ca, dst_cursor->seg_idx, nullptr,
+                                &tmp);
+
+                tmp.dst_ref.ptr;
+            });
+        } else {
+            dst_cursor->n       = m_seg_work.n;
+            dst_cursor->seg_idx = m_seg_work.ca.elem_cnt - mr_elem_cnt;
+
+            if (m_seg_work.color == ref_color) {
+                dst_cursor->elem_ptr_is_resolved = false;
+                dst_cursor->elem_ptr             = nullptr;
+            } else {
                 dst_cursor->elem_ptr_is_resolved = true;
-                dst_cursor->elem_ptr             = ({
+
+                dst_cursor->elem_ptr = ({
                     resolving::Packet<Elem, Elem> tmp{
                         resolving::Packet<Elem, Elem>::MakeRef()
                     };
@@ -2744,399 +2705,701 @@ constexpr void Insert_(CntrWork_<CntrWorkTplArgList>& self_work,
 
                     tmp.dst_ref.ptr;
                 });
-            } else {
-                dst_cursor->n = r_n;
-                dst_cursor->seg_idx =
-                    ml_elem_cnt + cnt - m_seg_work.ca.elem_cnt;
-                dst_cursor->elem_ptr_is_resolved = true;
-                dst_cursor->elem_ptr             = ({
-                    resolving::Packet<Elem, Elem> tmp{
-                        resolving::Packet<Elem, Elem>::MakeRef()
-                    };
-
-                    seq_cntr::Refer(r_seg_work.ca, dst_cursor->seg_idx, nullptr,
-                                    &tmp);
-
-                    tmp.dst_ref.ptr;
-                });
             }
+        }
 
 #if ZETA_Core_DebugEnable
-            dst_cursor->stamp = self_work.stamp;
+        dst_cursor->stamp = self_work.stamp;
 #endif
 
-            return;
-        }
+        return;
+    } };
 
-    SPLIT_M:
-        {
-            /*
+    auto insert_into_m_r{ [                                             //
+                              &self_work, pos_cursor, &cnt, &provider,  //
+                              dst_cursor,                               //
+                              end_idx,                                  //
+                              &m_seg_work, &r_seg_work,                 //
+                              ml_elem_cnt, mr_elem_cnt,                 //
+                              &insert_into_m_r_vars                     //
+    ]() {
+        // use m + r to hold all old + new data
 
-            the aim is to transform the insertion point to be between segments.
+        /*
 
-            case 0: push ml to l
-            case 1: push mr to r
-            case 2: insert a seg between l and m, push ml to new seg
-            case 3: insert a seg between m and r, push mr to new seg
+        m_seg_work.elem_vac =seg_elem_slot_cnt - m_seg_work.ca.elem_cnt
+        r_seg_work.elem_vac =seg_elem_slot_cnt - r_seg_work.ca.elem_cnt
 
-            */
+        cnt <= m_seg_work.elem_vac + r_seg_work.elem_vac
 
-            switch (static_cast<unsigned>(ml_elem_cnt <= l_seg_work.elem_vac) *
-                        0b10 +
-                    static_cast<unsigned>(mr_elem_cnt <= r_seg_work.elem_vac) *
-                        0b01) {
-            case 0b01: goto SPLIT_M__SHOVE_MR_TO_R;
-            case 0b10: goto SPLIT_M__SHOVE_ML_TO_L;
-            case 0b11:
-                switch (({
-                    size_t l_ml_elem_cnt{ l_seg_work.ca.elem_cnt +
-                                          ml_elem_cnt };
-                    size_t mr_r_elem_cnt{ mr_elem_cnt +
-                                          r_seg_work.ca.elem_cnt };
+        shove_cnt = (m_seg_work.ca.elem_cnt + cnt - r_seg_work.ca.elem_cnt)
+        / 2
 
-                    utils::Choose2(l_ml_elem_cnt <= mr_r_elem_cnt,
-                                   mr_r_elem_cnt <= l_ml_elem_cnt,
-                                   &random_seed);
-                })) {
-                case utils::Choose2Result::Case0: goto SPLIT_M__SHOVE_ML_TO_L;
-                case utils::Choose2Result::Case1: goto SPLIT_M__SHOVE_MR_TO_R;
-                default: ZETA_Core_DebugUtils_Diag_Unreachable();
-                }
-            case 0b00:
-                switch (utils::Choose2(ml_elem_cnt <= mr_elem_cnt,
-                                       mr_elem_cnt <= ml_elem_cnt,
-                                       &random_seed)) {
-                case utils::Choose2Result::Case0: goto SPLIT_M__SPLIT_ML;
-                case utils::Choose2Result::Case1: goto SPLIT_M__SPLIT_MR;
-                default: ZETA_Core_DebugUtils_Diag_Unreachable();
-                }
-            default: ZETA_Core_DebugUtils_Diag_Unreachable();
-            }
+        =>
 
-        SPLIT_M__SHOVE_ML_TO_L:
-            {
-                (SegShoveL_)(self_work, l_seg_work, m_seg_work, ml_elem_cnt);
+        shove_cnt <= r_seg_work.elem_vac ?
 
-                r_n = m_n;
-                r_seg_work.CopyFromSameBasics(m_seg_work);
+        */
 
-                m_n = nullptr;
-                m_seg_work.SetNull();
+        (SegInsertShoveR_)(self_work, m_seg_work, r_seg_work, mr_elem_cnt, cnt,
+                           insert_into_m_r_vars.shove_cnt, provider);
 
-                goto INSERT_BETWEEN_L_R;
-            }
+        m_seg_work.Store();
+        r_seg_work.Store();
 
-        SPLIT_M__SHOVE_MR_TO_R:
-            {
-                (SegShoveR_)(self_work, m_seg_work, r_seg_work, mr_elem_cnt);
-
-                l_n = m_n;
-                l_seg_work.CopyFromSameBasics(m_seg_work);
-
-                m_n = nullptr;
-                m_seg_work.SetNull();
-
-                goto INSERT_BETWEEN_L_R;
-            }
-
-        SPLIT_M__SPLIT_ML:
-            {
-                if (m_seg_work.color == ref_color) {
-                    Seg<en_staging>* new_l_seg{ (
-                        CreateRefSeg_)(seg_alctr,
-                                       meta::AutoValueWrapper<en_staging>{}) };
-
-                    self_work.root = rbtree::Insert(l_n, m_n, &new_l_seg->n);
-
-                    l_n                    = &new_l_seg->n;
-                    l_seg_work.is_null     = false;
-                    l_seg_work.is_dirty    = true;
-                    l_seg_work.seg         = new_l_seg;
-                    l_seg_work.color       = ref_color;
-                    l_seg_work.ref_beg     = m_seg_work.ref_beg;
-                    l_seg_work.ca.elem_cnt = ml_elem_cnt;
-                    l_seg_work.elem_vac =
-                        seg_elem_slot_cnt -
-                        comparison_utils::BasicMin(l_seg_work.ca.elem_cnt,
-                                                   seg_elem_slot_cnt);
-
-                    r_n                    = m_n;
-                    r_seg_work.is_null     = false;
-                    r_seg_work.is_dirty    = true;
-                    r_seg_work.seg         = m_seg_work.seg;
-                    r_seg_work.color       = ref_color;
-                    r_seg_work.ref_beg     = m_seg_work.ref_beg + ml_elem_cnt;
-                    r_seg_work.ca.elem_cnt = mr_elem_cnt;
-                    r_seg_work.elem_vac =
-                        seg_elem_slot_cnt -
-                        comparison_utils::BasicMin(r_seg_work.ca.elem_cnt,
-                                                   seg_elem_slot_cnt);
-                } else {
-                    Seg<en_staging>* new_l_seg{ (
-                        CreateDatSeg_)(seg_alctr, data_alctr,
-                                       meta::AutoValueWrapper<en_staging>{},
-                                       data_size) };
-
-                    self_work.root = rbtree::Insert(l_n, m_n, &new_l_seg->n);
-
-                    l_n = &new_l_seg->n;
-                    l_seg_work.Load(new_l_seg);
-
-                    r_n = m_n;
-                    r_seg_work.CopyFromSameBasics(m_seg_work);
-
-                    (SegShoveL_)(self_work, l_seg_work, r_seg_work,
-                                 ml_elem_cnt);
-                }
-
-                goto INSERT_BETWEEN_L_R;
-            }
-
-        SPLIT_M__SPLIT_MR:
-            {
-                if (m_seg_work.color == ref_color) {
-                    Seg<en_staging>* new_r_seg{ (
-                        CreateRefSeg_)(seg_alctr,
-                                       meta::AutoValueWrapper<en_staging>{}) };
-
-                    self_work.root = rbtree::Insert(m_n, r_n, &new_r_seg->n);
-
-                    l_n                    = m_n;
-                    l_seg_work.is_null     = false;
-                    l_seg_work.is_dirty    = true;
-                    l_seg_work.seg         = m_seg_work.seg;
-                    l_seg_work.color       = ref_color;
-                    l_seg_work.ref_beg     = m_seg_work.ref_beg;
-                    l_seg_work.ca.elem_cnt = ml_elem_cnt;
-                    l_seg_work.elem_vac =
-                        seg_elem_slot_cnt -
-                        comparison_utils::BasicMin(l_seg_work.ca.elem_cnt,
-                                                   seg_elem_slot_cnt);
-
-                    r_n                    = &new_r_seg->n;
-                    r_seg_work.is_null     = false;
-                    r_seg_work.is_dirty    = true;
-                    r_seg_work.seg         = new_r_seg;
-                    r_seg_work.color       = ref_color;
-                    r_seg_work.ref_beg     = m_seg_work.ref_beg + ml_elem_cnt;
-                    r_seg_work.ca.elem_cnt = mr_elem_cnt;
-                    r_seg_work.elem_vac =
-                        seg_elem_slot_cnt -
-                        comparison_utils::BasicMin(r_seg_work.ca.elem_cnt,
-                                                   seg_elem_slot_cnt);
-                } else {
-                    Seg<en_staging>* new_r_seg{ (
-                        CreateDatSeg_)(seg_alctr, data_alctr,
-                                       meta::AutoValueWrapper<en_staging>{},
-                                       data_size) };
-
-                    self_work.root = rbtree::Insert(m_n, r_n, &new_r_seg->n);
-
-                    l_n = m_n;
-                    l_seg_work.CopyFromSameBasics(m_seg_work);
-
-                    r_n = &new_r_seg->n;
-                    r_seg_work.Load(new_r_seg);
-
-                    (SegShoveR_)(self_work, l_seg_work, r_seg_work,
-                                 mr_elem_cnt);
-                }
-
-                goto INSERT_BETWEEN_L_R;
-            }
-        }
-    }
-
-INSERT_BETWEEN_L_R:;
-
-    /*
-
-    the insertion point is between segments now. try to insert new
-    segments to hold more data if necessary. consider use l and r to
-    hold partial data if segments usage can be reduced.
-
-    */
-
-    size_t extra_res_cnt{ cnt % seg_elem_slot_cnt };
-    size_t extra_vac_cnt{ extra_res_cnt == 0
-                              ? 0
-                              : seg_elem_slot_cnt - extra_res_cnt };
-
-    bool l_shove;
-    bool r_shove;
-
-    bool l_shove_is_ok{ !l_seg_work.is_null &&
-                        l_seg_work.ca.elem_cnt <= extra_vac_cnt };
-
-    bool r_shove_is_ok{ !r_seg_work.is_null &&
-                        r_seg_work.ca.elem_cnt <= extra_vac_cnt };
-
-    if (!l_shove_is_ok && !r_shove_is_ok) {
-        l_shove = false;
-        r_shove = false;
-    } else if (l_shove_is_ok != r_shove_is_ok) {
-        l_shove = l_shove_is_ok;
-        r_shove = r_shove_is_ok;
-    } else if (l_seg_work.ca.elem_cnt + r_seg_work.ca.elem_cnt <=
-               extra_vac_cnt) {
-        l_shove = true;
-        r_shove = true;
-    } else {
-        switch (utils::Choose2(l_seg_work.ca.elem_cnt <= r_seg_work.ca.elem_cnt,
-                               r_seg_work.ca.elem_cnt <= l_seg_work.ca.elem_cnt,
-                               &random_seed)) {
-        case utils::Choose2Result::Case0:
-            l_shove = true;
-            r_shove = false;
-            break;
-
-        case utils::Choose2Result::Case1:
-            l_shove = false;
-            r_shove = true;
-            break;
-
-        default: ZETA_Core_DebugUtils_Diag_Unreachable();
-        }
-    }
-
-    ElemCntBalancer_ balancer{ (l_shove ? l_seg_work.ca.elem_cnt : 0) + cnt +
-                                   (r_shove ? r_seg_work.ca.elem_cnt : 0),
-                               seg_elem_slot_cnt };
-
-    bool pos_cursor_is_set{ false };
-
-    if (l_shove) {
-        size_t new_l_elem_cnt{ balancer.Fetch() };
-
-        if (l_seg_work.color == ref_color) {
-            (MaterializeRefSeg_)(self_work, l_seg_work);
-        }
-
-        l_seg_work.is_dirty = true;
-
-        pos_cursor->n       = l_n;
-        pos_cursor->seg_idx = l_seg_work.ca.elem_cnt;
-
-        seq_cntr::PushR(l_seg_work.ca, new_l_elem_cnt - l_seg_work.ca.elem_cnt,
-                        provider, nullptr, nullptr);
-
-        pos_cursor->elem_ptr_is_resolved = true;
-
-        pos_cursor->elem_ptr = ({
-            resolving::Packet<Elem, Elem> tmp{
-                resolving::Packet<Elem, Elem>::MakeRef()
-            };
-
-            seq_cntr::Refer(l_seg_work.ca, pos_cursor->seg_idx, nullptr, &tmp);
-
-            tmp.dst_ref.ptr;
-        });
-
-        pos_cursor_is_set = true;
-    }
-
-    if (!l_seg_work.is_null && l_seg_work.is_dirty) { l_seg_work.Store(); }
-
-    for (Node<en_staging>* prv_n{ l_n };
-         (r_shove ? 1 : 0) < balancer.res_seg_cnt;) {
-        size_t cur_cnt{ balancer.Fetch() };
-
-        Seg<en_staging>* new_seg{ (
-            CreateDatSeg_)(seg_alctr, data_alctr,
-                           meta::AutoValueWrapper<en_staging>{}, data_size) };
-
-        self_work.root = rbtree::Insert(prv_n, r_n, &new_seg->n);
-
-        seq_endpoint::provider::Transfer(
-            provider,
-            lifecycle::ConstructingMemToObjView<Elem>{
-                static_cast<Elem*>(new_seg->dat.data) },
-            sizeof(Elem), cur_cnt);
-
-        new_seg->dat.elem_cnt = static_cast<unsigned short>(cur_cnt);
-
-        bin_tree::AddDiffSize(&new_seg->n, cur_cnt);
-
-        prv_n = &new_seg->n;
-
-        if (!pos_cursor_is_set) {
-            pos_cursor->n                    = &new_seg->n;
-            pos_cursor->seg_idx              = 0;
-            pos_cursor->elem_ptr_is_resolved = true;
-            pos_cursor->elem_ptr             = new_seg->dat.data;
-
-            pos_cursor_is_set = true;
-        }
-    }
-
-    size_t old_r_elem_cnt{ r_seg_work.ca.elem_cnt };
-
-    if (r_shove) {
-        size_t new_r_elem_cnt{ balancer.Fetch() };
-
-        if (r_seg_work.color == ref_color) {
-            (MaterializeRefSeg_)(self_work, r_seg_work);
-        }
-
-        r_seg_work.is_dirty = true;
-
-        seq_cntr::PushL(r_seg_work.ca, new_r_elem_cnt - r_seg_work.ca.elem_cnt,
-                        provider, nullptr, nullptr);
-
-        if (!pos_cursor_is_set) {
-            pos_cursor->n                    = r_n;
-            pos_cursor->seg_idx              = 0;
+        if (ml_elem_cnt < m_seg_work.ca.elem_cnt) {
+            pos_cursor->n                    = m_seg_work.n;
+            pos_cursor->seg_idx              = ml_elem_cnt;
             pos_cursor->elem_ptr_is_resolved = true;
             pos_cursor->elem_ptr             = ({
                 resolving::Packet<Elem, Elem> tmp{
                     resolving::Packet<Elem, Elem>::MakeRef()
                 };
 
-                seq_cntr::PeekL(r_seg_work.ca, nullptr, &tmp);
+                seq_cntr::Refer(m_seg_work.ca, pos_cursor->seg_idx, nullptr,
+                                &tmp);
+
+                tmp.dst_ref.ptr;
+            });
+        } else {
+            pos_cursor->n       = r_seg_work.n;
+            pos_cursor->seg_idx = ml_elem_cnt - m_seg_work.ca.elem_cnt;
+            pos_cursor->elem_ptr_is_resolved = true;
+            pos_cursor->elem_ptr             = ({
+                resolving::Packet<Elem, Elem> tmp{
+                    resolving::Packet<Elem, Elem>::MakeRef()
+                };
+
+                seq_cntr::Refer(r_seg_work.ca, pos_cursor->seg_idx, nullptr,
+                                &tmp);
+
+                tmp.dst_ref.ptr;
+            });
+        }
+
+        if (dst_cursor == nullptr) { return; }
+
+        dst_cursor->idx = end_idx;
+
+        if (ml_elem_cnt + cnt < m_seg_work.ca.elem_cnt) {
+            dst_cursor->n                    = m_seg_work.n;
+            dst_cursor->seg_idx              = ml_elem_cnt + cnt;
+            dst_cursor->elem_ptr_is_resolved = true;
+            dst_cursor->elem_ptr             = ({
+                resolving::Packet<Elem, Elem> tmp{
+                    resolving::Packet<Elem, Elem>::MakeRef()
+                };
+
+                seq_cntr::Refer(m_seg_work.ca, dst_cursor->seg_idx, nullptr,
+                                &tmp);
+
+                tmp.dst_ref.ptr;
+            });
+        } else {
+            dst_cursor->n       = r_seg_work.n;
+            dst_cursor->seg_idx = ml_elem_cnt + cnt - m_seg_work.ca.elem_cnt;
+            dst_cursor->elem_ptr_is_resolved = true;
+            dst_cursor->elem_ptr             = ({
+                resolving::Packet<Elem, Elem> tmp{
+                    resolving::Packet<Elem, Elem>::MakeRef()
+                };
+
+                seq_cntr::Refer(r_seg_work.ca, dst_cursor->seg_idx, nullptr,
+                                &tmp);
+
+                tmp.dst_ref.ptr;
+            });
+        }
+
+#if ZETA_Core_DebugEnable
+        dst_cursor->stamp = self_work.stamp;
+#endif
+
+        return;
+    } };
+
+    auto split_m{ [                                           //
+                      &self_work,                             //
+                      seg_elem_slot_cnt,                      //
+                      data_size,                              //
+                      &seg_alctr,                             //
+                      &data_alctr,                            //
+                      &l_seg_work, &m_seg_work, &r_seg_work,  //
+                      ml_elem_cnt, mr_elem_cnt,               //
+                      &random_seed                            //
+    ]() {
+        /*
+
+        the aim is to transform the insertion point to be between segments.
+
+        case 0: push ml to l
+        case 1: push mr to r
+        case 2: insert a seg between l and m, push ml to new seg
+        case 3: insert a seg between m and r, push mr to new seg
+
+        */
+
+        switch (static_cast<unsigned>(
+                    (mat_policy == MaterializationPolicy::Opportunistic ||
+                     l_seg_work.color == dat_color) &&
+                    ml_elem_cnt <= l_seg_work.elem_vac) *
+                    0b10 +
+                static_cast<unsigned>(
+                    (mat_policy == MaterializationPolicy::Opportunistic ||
+                     r_seg_work.color == dat_color) &&
+                    mr_elem_cnt <= r_seg_work.elem_vac) *
+                    0b01) {
+        case 0b01: goto SHOVE_MR_TO_R;
+        case 0b10: goto SHOVE_ML_TO_L;
+        case 0b11:
+            switch (({
+                size_t l_ml_elem_cnt{ l_seg_work.ca.elem_cnt + ml_elem_cnt };
+                size_t mr_r_elem_cnt{ mr_elem_cnt + r_seg_work.ca.elem_cnt };
+
+                utils::Choose2(l_ml_elem_cnt <= mr_r_elem_cnt,
+                               mr_r_elem_cnt <= l_ml_elem_cnt, &random_seed);
+            })) {
+            case utils::Choose2Result::Case0: goto SHOVE_ML_TO_L;
+            case utils::Choose2Result::Case1: goto SHOVE_MR_TO_R;
+            default: ZETA_Core_DebugUtils_Diag_Unreachable();
+            }
+        case 0b00:
+            switch (utils::Choose2(ml_elem_cnt <= mr_elem_cnt,
+                                   mr_elem_cnt <= ml_elem_cnt, &random_seed)) {
+            case utils::Choose2Result::Case0: goto SPLIT_ML;
+            case utils::Choose2Result::Case1: goto SPLIT_MR;
+            default: ZETA_Core_DebugUtils_Diag_Unreachable();
+            }
+        default: ZETA_Core_DebugUtils_Diag_Unreachable();
+        }
+
+    SHOVE_ML_TO_L:
+        {
+            (SegShoveL_)(self_work, l_seg_work, m_seg_work, ml_elem_cnt);
+            r_seg_work.CopyFromSameBasics(m_seg_work);
+            m_seg_work.LoadNull();
+            return;
+        }
+
+    SHOVE_MR_TO_R:
+        {
+            (SegShoveR_)(self_work, m_seg_work, r_seg_work, mr_elem_cnt);
+            l_seg_work.CopyFromSameBasics(m_seg_work);
+            m_seg_work.LoadNull();
+            return;
+        }
+
+    SPLIT_ML:
+        {
+            if (m_seg_work.color == ref_color) {
+                Seg<en_staging>* new_l_seg{ (
+                    CreateRefSeg_)(seg_alctr,
+                                   meta::AutoValueWrapper<en_staging>{}) };
+
+                self_work.root =
+                    rbtree::Insert(l_seg_work.n, m_seg_work.n, &new_l_seg->n);
+
+                l_seg_work.is_null         = false;
+                l_seg_work.is_barrier_node = false;
+                l_seg_work.is_normal_seg   = false;
+                l_seg_work.is_dirty        = true;
+                l_seg_work.n               = &new_l_seg->n;
+                l_seg_work.seg             = new_l_seg;
+                l_seg_work.color           = ref_color;
+                l_seg_work.ref_beg         = m_seg_work.ref_beg;
+                l_seg_work.ca.elem_cnt     = ml_elem_cnt;
+                l_seg_work.elem_vac =
+                    seg_elem_slot_cnt -
+                    comparison_utils::BasicMin(l_seg_work.ca.elem_cnt,
+                                               seg_elem_slot_cnt);
+                l_seg_work.AssertIsValid();
+
+                r_seg_work.is_null         = false;
+                r_seg_work.is_barrier_node = false;
+                r_seg_work.is_normal_seg   = true;
+                r_seg_work.is_dirty        = true;
+                r_seg_work.n               = m_seg_work.n;
+                r_seg_work.seg             = m_seg_work.seg;
+                r_seg_work.color           = ref_color;
+                r_seg_work.ref_beg         = m_seg_work.ref_beg + ml_elem_cnt;
+                r_seg_work.ca.elem_cnt     = mr_elem_cnt;
+                r_seg_work.elem_vac =
+                    seg_elem_slot_cnt -
+                    comparison_utils::BasicMin(r_seg_work.ca.elem_cnt,
+                                               seg_elem_slot_cnt);
+                r_seg_work.AssertIsValid();
+            } else {
+                Seg<en_staging>* new_l_seg{ (
+                    CreateDatSeg_)(seg_alctr, data_alctr,
+                                   meta::AutoValueWrapper<en_staging>{},
+                                   data_size) };
+
+                self_work.root =
+                    rbtree::Insert(l_seg_work.n, m_seg_work.n, &new_l_seg->n);
+
+                l_seg_work.LoadNormalSeg(new_l_seg);
+
+                r_seg_work.CopyFromSameBasics(m_seg_work);
+
+                (SegShoveL_)(self_work, l_seg_work, r_seg_work, ml_elem_cnt);
+            }
+
+            return;
+        }
+
+    SPLIT_MR:
+        {
+            if (m_seg_work.color == ref_color) {
+                Seg<en_staging>* new_r_seg{ (
+                    CreateRefSeg_)(seg_alctr,
+                                   meta::AutoValueWrapper<en_staging>{}) };
+
+                self_work.root =
+                    rbtree::Insert(m_seg_work.n, r_seg_work.n, &new_r_seg->n);
+
+                l_seg_work.is_null         = false;
+                l_seg_work.is_barrier_node = false;
+                l_seg_work.is_normal_seg   = true;
+                l_seg_work.is_dirty        = true;
+                l_seg_work.n               = m_seg_work.n;
+                l_seg_work.seg             = m_seg_work.seg;
+                l_seg_work.color           = ref_color;
+                l_seg_work.ref_beg         = m_seg_work.ref_beg;
+                l_seg_work.ca.elem_cnt     = ml_elem_cnt;
+                l_seg_work.elem_vac =
+                    seg_elem_slot_cnt -
+                    comparison_utils::BasicMin(l_seg_work.ca.elem_cnt,
+                                               seg_elem_slot_cnt);
+                l_seg_work.AssertIsValid();
+
+                r_seg_work.is_null         = false;
+                r_seg_work.is_barrier_node = false;
+                r_seg_work.is_normal_seg   = true;
+                r_seg_work.is_dirty        = true;
+                r_seg_work.n               = &new_r_seg->n;
+                r_seg_work.seg             = new_r_seg;
+                r_seg_work.color           = ref_color;
+                r_seg_work.ref_beg         = m_seg_work.ref_beg + ml_elem_cnt;
+                r_seg_work.ca.elem_cnt     = mr_elem_cnt;
+                r_seg_work.elem_vac =
+                    seg_elem_slot_cnt -
+                    comparison_utils::BasicMin(r_seg_work.ca.elem_cnt,
+                                               seg_elem_slot_cnt);
+                r_seg_work.AssertIsValid();
+            } else {
+                Seg<en_staging>* new_r_seg{ (
+                    CreateDatSeg_)(seg_alctr, data_alctr,
+                                   meta::AutoValueWrapper<en_staging>{},
+                                   data_size) };
+
+                self_work.root =
+                    rbtree::Insert(m_seg_work.n, r_seg_work.n, &new_r_seg->n);
+
+                l_seg_work.CopyFromSameBasics(m_seg_work);
+
+                r_seg_work.LoadNormalSeg(new_r_seg);
+
+                (SegShoveR_)(self_work, l_seg_work, r_seg_work, mr_elem_cnt);
+            }
+
+            return;
+        }
+    } };
+
+    auto insert_into_l_r{ [                                             //
+                              &self_work, pos_cursor, &cnt, &provider,  //
+                              dst_cursor,                               //
+                              seg_elem_slot_cnt,                        //
+                              data_size,                                //
+                              &seg_alctr,                               //
+                              &data_alctr,                              //
+                              end_idx,                                  //
+                              &l_seg_work, &r_seg_work,                 //
+                              &random_seed                              //
+    ]() {
+        /*
+
+        the insertion point is between segments now. try to insert new
+        segments to hold more data if necessary. consider use l and r to
+        hold partial data if segments usage can be reduced.
+
+        */
+
+        bool l_shove;
+        bool r_shove;
+
+        size_t extra_res_cnt{ cnt % seg_elem_slot_cnt };
+
+        if (extra_res_cnt == 0) {
+            l_shove = false;
+            r_shove = false;
+        } else {
+            bool l_shove_en{ (mat_policy ==
+                                  MaterializationPolicy::Opportunistic ||
+                              l_seg_work.color == dat_color) &&
+                             extra_res_cnt <= l_seg_work.elem_vac };
+
+            bool r_shove_en{ (mat_policy ==
+                                  MaterializationPolicy::Opportunistic ||
+                              r_seg_work.color == dat_color) &&
+                             extra_res_cnt <= r_seg_work.elem_vac };
+
+            if (l_shove_en != r_shove_en) {
+                l_shove = l_shove_en;
+                r_shove = r_shove_en;
+            } else if (l_shove_en && r_shove_en) {
+                switch (utils::Choose2(
+                    r_seg_work.elem_vac <= l_seg_work.elem_vac,
+                    l_seg_work.elem_vac <= r_seg_work.elem_vac, &random_seed)) {
+                case utils::Choose2Result::Case0:
+                    l_shove = true;
+                    r_shove = false;
+                    break;
+
+                case utils::Choose2Result::Case1:
+                    l_shove = false;
+                    r_shove = true;
+                    break;
+
+                default: ZETA_Core_DebugUtils_Diag_Unreachable();
+                }
+            } else {
+                bool b{ (mat_policy == MaterializationPolicy::Opportunistic ||
+                         l_seg_work.color == dat_color) &&
+                        (mat_policy == MaterializationPolicy::Opportunistic ||
+                         r_seg_work.color == dat_color) &&
+                        extra_res_cnt <=
+                            l_seg_work.elem_vac + r_seg_work.elem_vac };
+
+                l_shove = b;
+                r_shove = b;
+            }
+        }
+
+        ElemCntBalancer_ balancer{ (l_shove ? l_seg_work.ca.elem_cnt : 0) +
+                                       cnt +
+                                       (r_shove ? r_seg_work.ca.elem_cnt : 0),
+                                   seg_elem_slot_cnt };
+
+        ZETA_Core_DebugUtils_Logging_ImmLogVar(l_shove);
+        ZETA_Core_DebugUtils_Logging_ImmLogVar(r_shove);
+        ZETA_Core_DebugUtils_Logging_ImmLogVar(l_seg_work.ca.elem_cnt);
+        ZETA_Core_DebugUtils_Logging_ImmLogVar(l_seg_work.elem_vac);
+        ZETA_Core_DebugUtils_Logging_ImmLogVar(r_seg_work.ca.elem_cnt);
+        ZETA_Core_DebugUtils_Logging_ImmLogVar(r_seg_work.elem_vac);
+        ZETA_Core_DebugUtils_Logging_ImmLogVar(cnt);
+        ZETA_Core_DebugUtils_Logging_ImmLogVar(balancer.res_seg_cnt);
+
+        bool pos_cursor_is_set{ false };
+
+        if (l_shove) {
+            size_t new_l_elem_cnt{ balancer.Fetch() };
+
+            if (l_seg_work.color == ref_color) {
+                (MaterializeRefSeg_)(self_work, l_seg_work);
+            }
+
+            l_seg_work.is_dirty = true;
+
+            pos_cursor->n       = l_seg_work.n;
+            pos_cursor->seg_idx = l_seg_work.ca.elem_cnt;
+
+            seq_cntr::PushR(l_seg_work.ca,
+                            new_l_elem_cnt - l_seg_work.ca.elem_cnt, provider,
+                            nullptr, nullptr);
+
+            pos_cursor->elem_ptr_is_resolved = true;
+
+            pos_cursor->elem_ptr = ({
+                resolving::Packet<Elem, Elem> tmp{
+                    resolving::Packet<Elem, Elem>::MakeRef()
+                };
+
+                seq_cntr::Refer(l_seg_work.ca, pos_cursor->seg_idx, nullptr,
+                                &tmp);
 
                 tmp.dst_ref.ptr;
             });
 
             pos_cursor_is_set = true;
         }
-    }
 
-    if (!r_seg_work.is_null && r_seg_work.is_dirty) { r_seg_work.Store(); }
+        if (l_seg_work.is_dirty) { l_seg_work.Store(); }
 
-    if (dst_cursor == nullptr) { return; }
+        for (Node<en_staging>* prv_n{ l_seg_work.n };
+             (r_shove ? 1 : 0) < balancer.res_seg_cnt;) {
+            size_t cur_cnt{ balancer.Fetch() };
 
-    size_t dst_seg_idx{ r_seg_work.ca.elem_cnt - old_r_elem_cnt };
+            Seg<en_staging>* new_seg{
+                (CreateDatSeg_)(seg_alctr, data_alctr,
+                                meta::AutoValueWrapper<en_staging>{}, data_size)
+            };
 
-    dst_cursor->n       = r_n;
-    dst_cursor->idx     = end_idx;
-    dst_cursor->seg_idx = dst_seg_idx;
+            self_work.root = rbtree::Insert(prv_n, r_seg_work.n, &new_seg->n);
+
+            seq_endpoint::provider::Transfer(
+                provider,
+                lifecycle::ConstructingMemToObjView<Elem>{
+                    static_cast<Elem*>(new_seg->dat.data) },
+                sizeof(Elem), cur_cnt);
+
+            new_seg->dat.elem_cnt = static_cast<unsigned short>(cur_cnt);
+
+            bin_tree::AddDiffSize(&new_seg->n, cur_cnt);
+
+            prv_n = &new_seg->n;
+
+            if (!pos_cursor_is_set) {
+                pos_cursor->n                    = &new_seg->n;
+                pos_cursor->seg_idx              = 0;
+                pos_cursor->elem_ptr_is_resolved = true;
+                pos_cursor->elem_ptr             = new_seg->dat.data;
+
+                pos_cursor_is_set = true;
+            }
+        }
+
+        size_t old_r_elem_cnt{ r_seg_work.ca.elem_cnt };
+
+        if (r_shove) {
+            size_t new_r_elem_cnt{ balancer.Fetch() };
+
+            if (r_seg_work.color == ref_color) {
+                (MaterializeRefSeg_)(self_work, r_seg_work);
+            }
+
+            r_seg_work.is_dirty = true;
+
+            seq_cntr::PushL(r_seg_work.ca,
+                            new_r_elem_cnt - r_seg_work.ca.elem_cnt, provider,
+                            nullptr, nullptr);
+
+            if (!pos_cursor_is_set) {
+                pos_cursor->n                    = r_seg_work.n;
+                pos_cursor->seg_idx              = 0;
+                pos_cursor->elem_ptr_is_resolved = true;
+                pos_cursor->elem_ptr             = ({
+                    resolving::Packet<Elem, Elem> tmp{
+                        resolving::Packet<Elem, Elem>::MakeRef()
+                    };
+
+                    seq_cntr::PeekL(r_seg_work.ca, nullptr, &tmp);
+
+                    tmp.dst_ref.ptr;
+                });
+
+                pos_cursor_is_set = true;
+            }
+        }
+
+        if (r_seg_work.is_dirty) { r_seg_work.Store(); }
+
+        if (dst_cursor == nullptr) { return; }
+
+        size_t dst_seg_idx{ r_seg_work.ca.elem_cnt - old_r_elem_cnt };
+
+        dst_cursor->n       = r_seg_work.n;
+        dst_cursor->idx     = end_idx;
+        dst_cursor->seg_idx = dst_seg_idx;
 
 #if ZETA_Core_DebugEnable
-    dst_cursor->stamp = self_work.stamp;
+        dst_cursor->stamp = self_work.stamp;
 #endif
 
-    if (r_seg_work.is_null) {
-        dst_cursor->elem_ptr_is_resolved = true;
-        dst_cursor->elem_ptr             = nullptr;
+        if (!r_seg_work.is_normal_seg) {
+            dst_cursor->elem_ptr_is_resolved = true;
+            dst_cursor->elem_ptr             = nullptr;
+
+            return;
+        }
+
+        if (r_seg_work.color == ref_color) {
+            dst_cursor->elem_ptr_is_resolved = false;
+            dst_cursor->elem_ptr             = nullptr;
+        } else {
+            dst_cursor->elem_ptr_is_resolved = true;
+
+            dst_cursor->elem_ptr = ({
+                resolving::Packet<Elem, Elem> tmp{
+                    resolving::Packet<Elem, Elem>::MakeRef()
+                };
+
+                seq_cntr::Refer(r_seg_work.ca, dst_seg_idx, nullptr, &tmp);
+
+                tmp.dst_ref.ptr;
+            });
+        }
+    } };
+
+    if (seg_idx == 0) {
+        /*
+
+        if the insertion point is between segments, the state has already be a
+        nice form to insert (optionally) new segments to store more data.
+
+        */
+
+        Node<en_staging>* l_n{ bin_tree::StepL(m_n) };
+        Node<en_staging>* r_n{ m_n };
+
+        m_seg_work.LoadNull();
+
+        if (l_n == lb) {
+            l_seg_work.LoadBarrier(lb);
+        } else {
+            l_seg_work.LoadNormalSeg((NToSeg_)(l_n));
+        }
+
+        if (r_n == rb) {
+            r_seg_work.LoadBarrier(rb);
+        } else {
+            r_seg_work.LoadNormalSeg((NToSeg_)(r_n));
+        }
+
+        insert_into_l_r();
 
         return;
     }
 
-    if (r_seg_work.color == ref_color) {
-        dst_cursor->elem_ptr_is_resolved = false;
-        dst_cursor->elem_ptr             = nullptr;
+    if constexpr (mat_policy == MaterializationPolicy::Conservative) {
+        if (m_seg_work.color == ref_color) {
+            split_m();
+            insert_into_l_r();
+            return;
+        }
+    }
+
+    if (cnt <= m_seg_work.elem_vac) {
+        if (m_seg_work.color == ref_color) {
+            (AugMaterializeRefSeg_)(
+                self_work, m_seg_work, ml_elem_cnt, cnt, mr_elem_cnt,
+                seq_endpoint::acceptor::BasicAcceptor{}, provider);
+
+            pos_cursor->elem_ptr_is_resolved = true;
+
+            pos_cursor->elem_ptr = ({
+                resolving::Packet<Elem, Elem> tmp{
+                    resolving::Packet<Elem, Elem>::MakeRef()
+                };
+
+                seq_cntr::Refer(m_seg_work.ca, ml_elem_cnt, nullptr, &tmp);
+
+                tmp.dst_ref.ptr;
+            });
+        } else {
+            m_seg_work.ca.IdxInsert(ml_elem_cnt, cnt, provider);
+
+            pos_cursor->elem_ptr_is_resolved = true;
+
+            pos_cursor->elem_ptr = ({
+                resolving::Packet<Elem, Elem> tmp{
+                    resolving::Packet<Elem, Elem>::MakeRef()
+                };
+
+                seq_cntr::Refer(m_seg_work.ca, ml_elem_cnt, nullptr, &tmp);
+
+                tmp.dst_ref.ptr;
+            });
+        }
+
+        m_seg_work.Store();
+
+        if (dst_cursor != nullptr) {
+            dst_cursor->idx                  = end_idx;
+            dst_cursor->n                    = m_n;
+            dst_cursor->seg_idx              = ml_elem_cnt + cnt;
+            dst_cursor->elem_ptr_is_resolved = true;
+            dst_cursor->elem_ptr             = ({
+                resolving::Packet<Elem, Elem> tmp{
+                    resolving::Packet<Elem, Elem>::MakeRef()
+                };
+
+                seq_cntr::Refer(m_seg_work.ca, ml_elem_cnt + cnt, nullptr,
+                                &tmp);
+
+                tmp.dst_ref.ptr;
+            });
+
+#if ZETA_Core_DebugEnable
+            dst_cursor->stamp = self_work.stamp;
+#endif
+        }
+
+        return;
+    }
+
+    Node<en_staging>* l_n{ bin_tree::StepL(m_n) };
+    Node<en_staging>* r_n{ bin_tree::StepR(m_n) };
+
+    if (l_n == lb) {
+        l_seg_work.LoadBarrier(lb);
     } else {
-        dst_cursor->elem_ptr_is_resolved = true;
+        l_seg_work.LoadNormalSeg((NToSeg_)(l_n));
+    }
 
-        dst_cursor->elem_ptr = ({
-            resolving::Packet<Elem, Elem> tmp{
-                resolving::Packet<Elem, Elem>::MakeRef()
-            };
+    if (r_n == rb) {
+        r_seg_work.LoadBarrier(rb);
+    } else {
+        r_seg_work.LoadNormalSeg((NToSeg_)(r_n));
+    }
 
-            seq_cntr::Refer(r_seg_work.ca, dst_seg_idx, nullptr, &tmp);
+    if (m_seg_work.color == ref_color) {
+        ZETA_Core_DebugUtils_Diag_PromiseAssert(
+            mat_policy == MaterializationPolicy::Opportunistic);
 
-            tmp.dst_ref.ptr;
-        });
+        insert_into_l_m_vars.en = ml_elem_cnt + cnt <= l_seg_work.elem_vac;
+
+        if (insert_into_l_m_vars.en) {
+            insert_into_l_m_vars.shove_cnt = ml_elem_cnt + cnt;
+        }
+
+        insert_into_m_r_vars.en = mr_elem_cnt + cnt <= r_seg_work.elem_vac;
+
+        if (insert_into_m_r_vars.en) {
+            insert_into_m_r_vars.shove_cnt = cnt + mr_elem_cnt;
+        }
+    } else {
+        insert_into_l_m_vars.en =
+            (mat_policy == MaterializationPolicy::Opportunistic ||
+             l_seg_work.color == dat_color) &&
+            cnt <= l_seg_work.elem_vac + m_seg_work.elem_vac;
+
+        if (insert_into_l_m_vars.en) {
+            insert_into_l_m_vars.shove_cnt =
+                (m_seg_work.ca.elem_cnt + cnt - l_seg_work.ca.elem_cnt) / 2;
+        }
+
+        insert_into_m_r_vars.en =
+            (mat_policy == MaterializationPolicy::Opportunistic ||
+             r_seg_work.color == dat_color) &&
+            cnt <= m_seg_work.elem_vac + r_seg_work.elem_vac;
+
+        if (insert_into_m_r_vars.en) {
+            insert_into_m_r_vars.shove_cnt =
+                (m_seg_work.ca.elem_cnt + cnt - r_seg_work.ca.elem_cnt) / 2;
+        }
+    }
+
+    // choose the better side to insert
+
+    {
+        bool cond_l{ insert_into_l_m_vars.en &&
+                     l_seg_work.ca.elem_cnt <= r_seg_work.ca.elem_cnt };
+
+        bool cond_r{ insert_into_m_r_vars.en &&
+                     r_seg_work.ca.elem_cnt <= l_seg_work.ca.elem_cnt };
+
+        if (!cond_l && !cond_r) {
+            split_m();
+            insert_into_l_r();
+            return;
+        }
+
+        switch (utils::Choose2(cond_l, cond_r, &random_seed)) {
+        case utils::Choose2Result::Case0: insert_into_l_m(); break;
+        case utils::Choose2Result::Case1: insert_into_m_r(); break;
+        default: ZETA_Core_DebugUtils_Diag_Unreachable();
+        }
     }
 }
 
@@ -3181,9 +3444,9 @@ constexpr void Erase_(CntrWork_<CntrWorkTplArgList>& self_work,
     Node<en_staging>* l_n{ bin_tree::StepL(m_n) };
     Node<en_staging>* r_n;
 
-    if (l_n != lb) { seg_works[seg_work_cnt++].Load((NToSeg_)(l_n)); }
+    if (l_n != lb) { seg_works[seg_work_cnt++].LoadNormalSeg((NToSeg_)(l_n)); }
 
-    seg_works[seg_work_cnt++].Load((NToSeg_)(m_n));
+    seg_works[seg_work_cnt++].LoadNormalSeg((NToSeg_)(m_n));
 
     if (seg_idx + cnt < seg_works[seg_work_cnt - 1].ca.elem_cnt) {
         SegWork_<en_staging, Elem> l_seg_work;
@@ -3194,7 +3457,7 @@ constexpr void Erase_(CntrWork_<CntrWorkTplArgList>& self_work,
 
         if (seg_work_cnt < 2) {
             l_seg_work.SetBasics(seg_elem_slot_cnt);
-            l_seg_work.SetNull();
+            l_seg_work.LoadNull();
         } else {
             l_seg_work = seg_works[seg_work_cnt - 2];
         }
@@ -3204,27 +3467,30 @@ constexpr void Erase_(CntrWork_<CntrWorkTplArgList>& self_work,
         r_seg_work.SetBasics(seg_elem_slot_cnt);
 
         if (r_n == rb) {
-            r_seg_work.SetNull();
+            r_seg_work.LoadBarrier(rb);
         } else {
-            r_seg_work.Load((NToSeg_)(r_n));
+            r_seg_work.LoadNormalSeg((NToSeg_)(r_n));
         }
 
         size_t ml_elem_cnt{ seg_idx };
         size_t mr_elem_cnt{ m_seg_work.ca.elem_cnt - seg_idx - cnt };
 
         switch (({
-            bool l_m_is_ok{ !l_seg_work.is_null && l_seg_work.ca.elem_cnt +
-                                                           ml_elem_cnt +
-                                                           mr_elem_cnt <=
-                                                       seg_elem_slot_cnt };
+            bool l_m_en{ l_seg_work.is_normal_seg &&
+                         (mat_policy == MaterializationPolicy::Opportunistic ||
+                          (l_seg_work.color == dat_color &&
+                           m_seg_work.color == dat_color)) &&
+                         l_seg_work.ca.elem_cnt + ml_elem_cnt + mr_elem_cnt <=
+                             seg_elem_slot_cnt };
 
-            bool m_r_is_ok{ !r_seg_work.is_null &&
-                            ml_elem_cnt + mr_elem_cnt +
-                                    r_seg_work.ca.elem_cnt <=
-                                seg_elem_slot_cnt };
+            bool m_r_en{ r_seg_work.is_normal_seg &&
+                         (mat_policy == MaterializationPolicy::Opportunistic ||
+                          (m_seg_work.color == dat_color &&
+                           r_seg_work.color == dat_color)) &&
+                         ml_elem_cnt + mr_elem_cnt + r_seg_work.ca.elem_cnt <=
+                             seg_elem_slot_cnt };
 
-            static_cast<int>(l_m_is_ok) * 0b10 +
-                static_cast<int>(m_r_is_ok) * 0b01;
+            static_cast<int>(l_m_en) * 0b10 + static_cast<int>(m_r_en) * 0b01;
         })) {
         case 0b00: goto INTER_M_ERASE__M_ERASE;
         case 0b01: goto INTER_M_ERASE__M_R_ERASE_MERGE;
@@ -3242,6 +3508,118 @@ constexpr void Erase_(CntrWork_<CntrWorkTplArgList>& self_work,
         case utils::Choose2Result::Case0: goto INTER_M_ERASE__L_M_ERASE_MERGE;
         case utils::Choose2Result::Case1: goto INTER_M_ERASE__M_R_ERASE_MERGE;
         default: ZETA_Core_DebugUtils_Diag_Unreachable();
+        }
+
+    INTER_M_ERASE__M_ERASE:
+        {
+            if (m_seg_work.color == dat_color) {
+                m_seg_work.ca.IdxErase(ml_elem_cnt, cnt, acceptor, nullptr);
+
+                m_seg_work.Store();
+
+                pos_cursor->elem_ptr_is_resolved = true;
+
+                pos_cursor->elem_ptr = ({
+                    resolving::Packet<Elem, Elem> tmp{
+                        resolving::Packet<Elem, Elem>::MakeRef()
+                    };
+
+                    seq_cntr::Refer(m_seg_work.ca, ml_elem_cnt, nullptr, &tmp);
+
+                    tmp.dst_ref.ptr;
+                });
+
+                return;
+            }
+
+            pos_cursor->elem_ptr_is_resolved = false;
+            pos_cursor->elem_ptr             = nullptr;
+
+            {
+                size_t target_idx{ m_seg_work.ref_beg + ml_elem_cnt };
+
+                seq_cntr::Refer(self_work.origin, target_idx, &origin_cursor,
+                                nullptr);
+
+                seq_cntr::Read(self_work.origin, &origin_cursor, cnt, acceptor,
+                               nullptr);
+            }
+
+            switch (static_cast<unsigned>(ml_elem_cnt == 0) * 0b10 +
+                    static_cast<unsigned>(mr_elem_cnt == 0) * 0b01) {
+            case 0b11:
+                self_work.root = rbtree::Extract(m_seg_work.n);
+                (DestroyRefSeg_)(seg_alctr, m_seg_work.seg);
+
+                pos_cursor->n       = r_seg_work.n;
+                pos_cursor->seg_idx = 0;
+
+                return;
+
+            case 0b10:
+                m_seg_work.ref_beg += cnt;
+                m_seg_work.ca.elem_cnt = mr_elem_cnt;
+                m_seg_work.Store();
+
+                pos_cursor->elem_ptr_is_resolved = false;
+                pos_cursor->elem_ptr             = nullptr;
+
+                return;
+
+            case 0b01:
+                m_seg_work.ca.elem_cnt = ml_elem_cnt;
+                m_seg_work.Store();
+
+                pos_cursor->elem_ptr_is_resolved = false;
+                pos_cursor->elem_ptr             = nullptr;
+
+                return;
+
+            default:
+            }
+
+            Seg<en_staging>* new_seg{
+                (CreateRefSeg_)(seg_alctr, meta::AutoValueWrapper<en_staging>{})
+            };
+
+            switch (utils::Choose2(&random_seed)) {
+            case utils::Choose2Result::Case0: {
+                new_seg->ref.beg      = m_seg_work.ref_beg;
+                new_seg->ref.elem_cnt = ml_elem_cnt;
+
+                m_seg_work.ref_beg += ml_elem_cnt + cnt;
+                m_seg_work.ca.elem_cnt = mr_elem_cnt;
+
+                self_work.root =
+                    rbtree::Insert(l_seg_work.n, m_seg_work.n, &new_seg->n);
+
+                pos_cursor->seg_idx = 0;
+
+                break;
+            }
+
+            case utils::Choose2Result::Case1: {
+                new_seg->ref.beg      = m_seg_work.ref_beg + ml_elem_cnt + cnt;
+                new_seg->ref.elem_cnt = mr_elem_cnt;
+
+                m_seg_work.ca.elem_cnt = ml_elem_cnt;
+
+                self_work.root =
+                    rbtree::Insert(m_seg_work.n, r_seg_work.n, &new_seg->n);
+
+                pos_cursor->n       = &new_seg->n;
+                pos_cursor->seg_idx = 0;
+
+                break;
+            }
+
+            default: ZETA_Core_DebugUtils_Diag_Unreachable();
+            }
+
+            bin_tree::AddDiffSize(&new_seg->n, new_seg->ref.elem_cnt);
+            m_seg_work.Store();
+
+            return;
         }
 
     INTER_M_ERASE__L_M_ERASE_MERGE:
@@ -3276,12 +3654,12 @@ constexpr void Erase_(CntrWork_<CntrWorkTplArgList>& self_work,
                                   ml_elem_cnt, cnt, ml_elem_cnt + mr_elem_cnt,
                                   acceptor);
 
-                self_work.root = rbtree::Extract(m_n);
+                self_work.root = rbtree::Extract(m_seg_work.n);
                 (DestroySeg_)(seg_alctr, data_alctr, m_seg_work.seg);
 
                 l_seg_work.Store();
 
-                pos_cursor->n       = l_n;
+                pos_cursor->n       = l_seg_work.n;
                 pos_cursor->seg_idx = l_seg_work.ca.elem_cnt - mr_elem_cnt;
                 pos_cursor->elem_ptr_is_resolved = true;
                 pos_cursor->elem_ptr             = ({
@@ -3311,12 +3689,12 @@ constexpr void Erase_(CntrWork_<CntrWorkTplArgList>& self_work,
                 (SegShoveR_)(self_work, l_seg_work, m_seg_work,
                              l_seg_work.ca.elem_cnt);
 
-                self_work.root = rbtree::Extract(l_n);
+                self_work.root = rbtree::Extract(l_seg_work.n);
                 (DestroySeg_)(seg_alctr, data_alctr, l_seg_work.seg);
 
                 m_seg_work.Store();
 
-                pos_cursor->n       = m_n;
+                pos_cursor->n       = m_seg_work.n;
                 pos_cursor->seg_idx = m_seg_work.ca.elem_cnt - mr_elem_cnt;
                 pos_cursor->elem_ptr_is_resolved = true;
                 pos_cursor->elem_ptr             = ({
@@ -3373,12 +3751,12 @@ constexpr void Erase_(CntrWork_<CntrWorkTplArgList>& self_work,
                 (SegShoveL_)(self_work, m_seg_work, r_seg_work,
                              r_seg_work.ca.elem_cnt);
 
-                self_work.root = rbtree::Extract(r_n);
+                self_work.root = rbtree::Extract(r_seg_work.n);
                 (DestroySeg_)(seg_alctr, data_alctr, r_seg_work.seg);
 
                 m_seg_work.Store();
 
-                pos_cursor->n                    = m_n;
+                pos_cursor->n                    = m_seg_work.n;
                 pos_cursor->seg_idx              = ml_elem_cnt;
                 pos_cursor->elem_ptr_is_resolved = true;
                 pos_cursor->elem_ptr             = ({
@@ -3401,12 +3779,12 @@ constexpr void Erase_(CntrWork_<CntrWorkTplArgList>& self_work,
                                   mr_elem_cnt, cnt, ml_elem_cnt + mr_elem_cnt,
                                   acceptor);
 
-                self_work.root = rbtree::Extract(m_n);
+                self_work.root = rbtree::Extract(m_seg_work.n);
                 (DestroySeg_)(seg_alctr, data_alctr, m_seg_work.seg);
 
                 r_seg_work.Store();
 
-                pos_cursor->n                    = r_n;
+                pos_cursor->n                    = r_seg_work.n;
                 pos_cursor->seg_idx              = ml_elem_cnt;
                 pos_cursor->elem_ptr_is_resolved = true;
                 pos_cursor->elem_ptr             = ({
@@ -3422,114 +3800,6 @@ constexpr void Erase_(CntrWork_<CntrWorkTplArgList>& self_work,
 
                 return;
             }
-        }
-
-    INTER_M_ERASE__M_ERASE:
-        {
-            if (m_seg_work.color == dat_color) {
-                m_seg_work.ca.IdxErase(ml_elem_cnt, cnt, acceptor, nullptr);
-
-                m_seg_work.Store();
-
-                pos_cursor->elem_ptr_is_resolved = true;
-
-                pos_cursor->elem_ptr = ({
-                    resolving::Packet<Elem, Elem> tmp{
-                        resolving::Packet<Elem, Elem>::MakeRef()
-                    };
-
-                    seq_cntr::Refer(m_seg_work.ca, ml_elem_cnt, nullptr, &tmp);
-
-                    tmp.dst_ref.ptr;
-                });
-
-                return;
-            }
-
-            pos_cursor->elem_ptr_is_resolved = false;
-            pos_cursor->elem_ptr             = nullptr;
-
-            {
-                size_t target_idx{ m_seg_work.ref_beg + ml_elem_cnt };
-
-                seq_cntr::Refer(origin, target_idx, &origin_cursor, nullptr);
-
-                seq_cntr::Read(origin, &origin_cursor, cnt, acceptor, nullptr);
-            }
-
-            switch (static_cast<unsigned>(ml_elem_cnt == 0) * 0b10 +
-                    static_cast<unsigned>(mr_elem_cnt == 0) * 0b01) {
-            case 0b11:
-                self_work.root = rbtree::Extract(m_n);
-                (DestroyRefSeg_)(seg_alctr, m_seg_work.seg);
-
-                pos_cursor->n       = r_n;
-                pos_cursor->seg_idx = 0;
-
-                return;
-
-            case 0b10:
-                m_seg_work.ref_beg += cnt;
-                m_seg_work.ca.elem_cnt = mr_elem_cnt;
-                m_seg_work.Store();
-
-                pos_cursor->elem_ptr_is_resolved = false;
-                pos_cursor->elem_ptr             = nullptr;
-
-                return;
-
-            case 0b01:
-                m_seg_work.ca.elem_cnt = ml_elem_cnt;
-                m_seg_work.Store();
-
-                pos_cursor->elem_ptr_is_resolved = false;
-                pos_cursor->elem_ptr             = nullptr;
-
-                return;
-
-            default:
-            }
-
-            Seg<en_staging>* new_seg{
-                (CreateRefSeg_)(seg_alctr, meta::AutoValueWrapper<en_staging>{})
-            };
-
-            switch (utils::Choose2(&random_seed)) {
-            case utils::Choose2Result::Case0: {
-                new_seg->ref.beg      = m_seg_work.ref_beg;
-                new_seg->ref.elem_cnt = ml_elem_cnt;
-
-                m_seg_work.ref_beg += ml_elem_cnt + cnt;
-                m_seg_work.ca.elem_cnt = mr_elem_cnt;
-
-                self_work.root = rbtree::Insert(l_n, m_n, &new_seg->n);
-
-                pos_cursor->seg_idx = 0;
-
-                break;
-            }
-
-            case utils::Choose2Result::Case1: {
-                new_seg->ref.beg      = m_seg_work.ref_beg + ml_elem_cnt + cnt;
-                new_seg->ref.elem_cnt = mr_elem_cnt;
-
-                m_seg_work.ca.elem_cnt = ml_elem_cnt;
-
-                self_work.root = rbtree::Insert(m_n, r_n, &new_seg->n);
-
-                pos_cursor->n       = &new_seg->n;
-                pos_cursor->seg_idx = 0;
-
-                break;
-            }
-
-            default: ZETA_Core_DebugUtils_Diag_Unreachable();
-            }
-
-            bin_tree::AddDiffSize(&new_seg->n, new_seg->ref.elem_cnt);
-            m_seg_work.Store();
-
-            return;
         }
     }
 
@@ -3589,7 +3859,7 @@ constexpr void Erase_(CntrWork_<CntrWorkTplArgList>& self_work,
             }
 
             SegWork_<en_staging, Elem>& seg_work{ seg_works[seg_work_cnt++] };
-            seg_work.Load(m_seg);
+            seg_work.LoadNormalSeg(m_seg);
 
             seg_work.is_dirty = true;
             seg_work.ref_beg += cnt;
@@ -3599,7 +3869,7 @@ constexpr void Erase_(CntrWork_<CntrWorkTplArgList>& self_work,
         }
 
         SegWork_<en_staging, Elem>& m_seg_work{ seg_works[seg_work_cnt] };
-        m_seg_work.Load(m_seg);
+        m_seg_work.LoadNormalSeg(m_seg);
 
         if (cnt < m_seg_work.ca.elem_cnt) {
             ++seg_work_cnt;
@@ -3622,12 +3892,12 @@ constexpr void Erase_(CntrWork_<CntrWorkTplArgList>& self_work,
         m_n = nxt_m_n;
     }
 
-    if (0 < seg_work_cnt && &seg_works[seg_work_cnt - 1].seg->n == m_n) {
+    if (0 < seg_work_cnt && seg_works[seg_work_cnt - 1].n == m_n) {
         Node<en_staging>* nxt_m_n{ bin_tree::StepR(m_n) };
 
         if (nxt_m_n != rb) {
             SegWork_<en_staging, Elem>& seg_work{ seg_works[seg_work_cnt++] };
-            seg_work.Load((NToSeg_)(nxt_m_n));
+            seg_work.LoadNormalSeg((NToSeg_)(nxt_m_n));
         }
     } else if (m_n != rb) {
         Seg<en_staging>* m_seg{ (NToSeg_)(m_n) };
@@ -3664,7 +3934,7 @@ constexpr void Erase_(CntrWork_<CntrWorkTplArgList>& self_work,
 
             seg_works[0].Store();
 
-            pos_cursor->n                    = &seg_works[0].seg->n;
+            pos_cursor->n                    = seg_works[0].n;
             pos_cursor->seg_idx              = old_l_elem_cnt;
             pos_cursor->elem_ptr_is_resolved = false;
             pos_cursor->elem_ptr             = nullptr;
@@ -3673,28 +3943,30 @@ constexpr void Erase_(CntrWork_<CntrWorkTplArgList>& self_work,
         }
 
         SegWork_<en_staging, Elem>& seg_work{ seg_works[seg_work_cnt++] };
-        seg_work.Load(m_seg);
+        seg_work.LoadNormalSeg(m_seg);
     }
 
     Node<en_staging>* ret_n{ m_n };
     size_t ret_seg_idx{ 0 };
 
-    auto merge_then_update_ret{ [&](unsigned i, unsigned j) {
+    auto merge_then_update_ret{ [&](unsigned i) {
+        unsigned j{ i + 1 };
+
         size_t old_i_seg_elem_cnt{ seg_works[i].ca.elem_cnt };
 
         switch ((Merge2_)(self_work, seg_works[i], seg_works[j])) {
         case utils::Choose2Result::Case0:
-            if (ret_n == &seg_works[j].seg->n) {
-                ret_n = &seg_works[i].seg->n;
+            if (ret_n == seg_works[j].n) {
+                ret_n = seg_works[i].n;
                 ret_seg_idx += old_i_seg_elem_cnt;
             }
 
             break;
 
         case utils::Choose2Result::Case1:
-            if (ret_n == &seg_works[i].seg->n) {
-                ret_n = &seg_works[j].seg->n;
-            } else if (ret_n == &seg_works[j].seg->n) {
+            if (ret_n == seg_works[i].n) {
+                ret_n = seg_works[j].n;
+            } else if (ret_n == seg_works[j].n) {
                 ret_seg_idx += old_i_seg_elem_cnt;
             }
 
@@ -3704,55 +3976,56 @@ constexpr void Erase_(CntrWork_<CntrWorkTplArgList>& self_work,
         }
     } };
 
+    size_t elem_vacs[3];
+
+    for (size_t i{ 1 }; i < seg_work_cnt; ++i) {
+        elem_vacs[i - 1] =
+            (mat_policy == MaterializationPolicy::Opportunistic ||
+             (seg_works[i - 1].color == dat_color &&
+              seg_works[i].color == dat_color)) &&
+            seg_works[i - 1].elem_vac + seg_works[i].elem_vac;
+    }
+
     switch (seg_work_cnt) {
     case 0:
     case 1: break;
 
     case 2: {
-        size_t elem_vac_01{ seg_works[0].elem_vac + seg_works[1].elem_vac };
-
-        if (seg_elem_slot_cnt <= elem_vac_01) { merge_then_update_ret(0, 1); }
+        if (seg_elem_slot_cnt <= elem_vacs[0]) { merge_then_update_ret(0); }
 
         break;
     }
 
     case 3: {
-        size_t elem_vac_01{ seg_works[0].elem_vac + seg_works[1].elem_vac };
-        size_t elem_vac_12{ seg_works[1].elem_vac + seg_works[2].elem_vac };
-
-        size_t max_elem_vac{ comparison_utils::BasicMax(elem_vac_01,
-                                                        elem_vac_12) };
+        size_t max_elem_vac{ comparison_utils::BasicMax(elem_vacs[0],
+                                                        elem_vacs[1]) };
 
         if (seg_elem_slot_cnt <= max_elem_vac) {
             unsigned k{ static_cast<unsigned>(
-                utils::Choose2(elem_vac_01 == max_elem_vac,
-                               elem_vac_12 == max_elem_vac, &random_seed)) };
+                utils::Choose2(elem_vacs[0] == max_elem_vac,
+                               elem_vacs[1] == max_elem_vac, &random_seed)) };
 
-            merge_then_update_ret(k, k + 1);
+            merge_then_update_ret(k);
         }
 
         break;
     }
 
     case 4: {
-        size_t elem_vac_01{ seg_works[0].elem_vac + seg_works[1].elem_vac };
-        size_t elem_vac_12{ seg_works[1].elem_vac + seg_works[2].elem_vac };
-        size_t elem_vac_23{ seg_works[2].elem_vac + seg_works[3].elem_vac };
-
-        if (seg_elem_slot_cnt <= elem_vac_01 &&
-            seg_elem_slot_cnt <= elem_vac_23) {
-            merge_then_update_ret(0, 1);
-            merge_then_update_ret(2, 3);
+        if (seg_elem_slot_cnt <= elem_vacs[0] &&
+            seg_elem_slot_cnt <= elem_vacs[2]) {
+            merge_then_update_ret(0);
+            merge_then_update_ret(2);
         } else {
             size_t max_elem_vac{ comparison_utils::BasicMax(
-                elem_vac_01, elem_vac_12, elem_vac_23) };
+                elem_vacs[0], elem_vacs[1], elem_vacs[2]) };
 
             if (seg_elem_slot_cnt <= max_elem_vac) {
                 unsigned k{ static_cast<unsigned>(utils::Choose3(
-                    elem_vac_01 == max_elem_vac, elem_vac_12 == max_elem_vac,
-                    elem_vac_23 == max_elem_vac, &random_seed)) };
+                    elem_vacs[0] == max_elem_vac, elem_vacs[1] == max_elem_vac,
+                    elem_vacs[2] == max_elem_vac, &random_seed)) };
 
-                merge_then_update_ret(k, k + 1);
+                merge_then_update_ret(k);
             }
         }
 
@@ -3764,7 +4037,7 @@ constexpr void Erase_(CntrWork_<CntrWorkTplArgList>& self_work,
 
     for (size_t i{ 0 }; i < seg_work_cnt; ++i) {
         if (seg_works[i].ca.elem_cnt == 0) {
-            self_work.root = rbtree::Extract(&seg_works[i].seg->n);
+            self_work.root = rbtree::Extract(seg_works[i].n);
             (DestroySeg_)(seg_alctr, data_alctr, seg_works[i].seg);
         }
     }
@@ -3785,7 +4058,7 @@ constexpr void Erase_(CntrWork_<CntrWorkTplArgList>& self_work,
     }
 
     for (size_t i{ 0 }; i < seg_work_cnt; ++i) {
-        if (&seg_works[i].seg->n != pos_cursor->n) { continue; }
+        if (seg_works[i].n != pos_cursor->n) { continue; }
 
         if (seg_works[i].color == ref_color) {
             pos_cursor->elem_ptr_is_resolved = false;
@@ -4034,7 +4307,7 @@ constexpr Node<en_staging>* Copy_(
         }
 
         size_t src_idx{ 0 };
-        src_seg_work.Load((NToSeg_)(src_n));
+        src_seg_work.LoadNormalSeg((NToSeg_)(src_n));
 
         ElemCntBalancer_ balancer{ acc_elem_cnt, dst_seg_elem_slot_cnt };
 
@@ -4092,7 +4365,7 @@ constexpr Node<en_staging>* Copy_(
             if (src_idx == src_seg_work.ca.elem_cnt) {
                 src_n   = bin_tree::StepR(src_n);
                 src_idx = 0;
-                src_seg_work.Load((NToSeg_)(src_n));
+                src_seg_work.LoadNormalSeg((NToSeg_)(src_n));
             }
         }
     }
@@ -4126,12 +4399,14 @@ template <meta::IsNonConstObjectType Elem,
           allocator::IsAllocatorLike DataAllocatorLike>
 template <typename InitOriginInst, typename SegAllocatorLikeConstructArg,
           typename DataAllocatorLikeConstructArg>
-constexpr seg_vector::CntrStorage<seg_vector::Family::Standalone,
-                                  empty_seq_cntr::Cntr<Elem> const,
-                                  SegAllocatorLike, DataAllocatorLike>::
-    CntrStorage(size_t seg_elem_slot_cnt, InitOriginInst*,
-                SegAllocatorLikeConstructArg&& seg_alctr_like_construct_arg,
-                DataAllocatorLikeConstructArg&& data_alctr_like_construct_arg)
+constexpr seg_vector::CntrStorage<
+    seg_vector::Family::Standalone, empty_seq_cntr::Cntr<Elem> const,
+    seg_vector::MaterializationPolicy::Conservative, SegAllocatorLike,
+    DataAllocatorLike>::CntrStorage(size_t seg_elem_slot_cnt, InitOriginInst*,
+                                    SegAllocatorLikeConstructArg&&
+                                        seg_alctr_like_construct_arg,
+                                    DataAllocatorLikeConstructArg&&
+                                        data_alctr_like_construct_arg)
     : seg_elem_slot_cnt{ static_cast<unsigned char>(seg_elem_slot_cnt) },
 
       lb{},
@@ -4154,12 +4429,13 @@ constexpr seg_vector::CntrStorage<seg_vector::Family::Standalone,
 }
 
 template <seq_cntr::IsSeqCntrInst OriginInst,
+          seg_vector::MaterializationPolicy mat_policy,
           allocator::IsAllocatorLike SegAllocatorLike,
           allocator::IsAllocatorLike DataAllocatorLike>
 template <typename InitOriginInst, typename SegAllocatorLikeConstructArg,
           typename DataAllocatorLikeConstructArg>
 constexpr seg_vector::CntrStorage<seg_vector::Family::StagingFromHetero,
-                                  OriginInst, SegAllocatorLike,
+                                  OriginInst, mat_policy, SegAllocatorLike,
                                   DataAllocatorLike>::
     CntrStorage(size_t seg_elem_slot_cnt, InitOriginInst* origin,
                 SegAllocatorLikeConstructArg&& seg_alctr_like_construct_arg,
@@ -4188,12 +4464,13 @@ constexpr seg_vector::CntrStorage<seg_vector::Family::StagingFromHetero,
 }
 
 template <seq_cntr::IsSeqCntrInst OriginInst,
+          seg_vector::MaterializationPolicy mat_policy,
           allocator::IsAllocatorLike SegAllocatorLike,
           allocator::IsAllocatorLike DataAllocatorLike>
 template <typename InitOriginInst, typename SegAllocatorLikeConstructArg,
           typename DataAllocatorLikeConstructArg>
 constexpr seg_vector::CntrStorage<seg_vector::Family::StagingFromHeteroOrHomo,
-                                  OriginInst, SegAllocatorLike,
+                                  OriginInst, mat_policy, SegAllocatorLike,
                                   DataAllocatorLike>::
     CntrStorage(size_t seg_elem_slot_cnt, InitOriginInst* origin,
                 SegAllocatorLikeConstructArg&& seg_alctr_like_construct_arg,
@@ -4269,14 +4546,15 @@ constexpr seg_vector::Cntr<CntrTplArgList>::Cntr(
 template <CntrTplParamList>
 template <typename InitOriginInst, typename SegAllocatorLikeConstructArg,
           typename DataAllocatorLikeConstructArg, typename SrcOriginInst,
+          seg_vector::MaterializationPolicy src_mat_policy,
           typename SrcSegAllocatorLike, typename SrcDataAllocatorLike>
 constexpr seg_vector::Cntr<CntrTplArgList>::Cntr(
     lifecycle::InternalConstructTag, size_t seg_elem_slot_cnt,
     InitOriginInst* origin,
     SegAllocatorLikeConstructArg&& seg_alctr_like_construct_arg,
     DataAllocatorLikeConstructArg&& data_alctr_like_construct_arg,
-    Cntr<family, OriginInst, SrcSegAllocatorLike, SrcDataAllocatorLike> const&
-        src_cntr)
+    Cntr<family, SrcOriginInst, src_mat_policy, SrcSegAllocatorLike,
+         SrcDataAllocatorLike> const& src_cntr)
     : StorageBase{
           seg_elem_slot_cnt,
 
@@ -4320,7 +4598,7 @@ constexpr seg_vector::Cntr<CntrTplArgList>::Cntr(
     size_t seg_elem_slot_cnt,
     SegAllocatorLikeConstructArg&& seg_alctr_like_construct_arg,
     DataAllocatorLikeConstructArg&& data_alctr_like_construct_arg)
-    requires(!en_staging)
+    requires(family == Family::Standalone)
     : Cntr{
           lifecycle::InternalConstructTag{},
 
@@ -4342,7 +4620,8 @@ constexpr seg_vector::Cntr<CntrTplArgList>::Cntr(
     size_t seg_elem_slot_cnt, OriginInst* origin,
     SegAllocatorLikeConstructArg&& seg_alctr_like_construct_arg,
     DataAllocatorLikeConstructArg&& data_alctr_like_construct_arg)
-    requires en_staging
+    requires(family == Family::StagingFromHetero ||
+             family == Family::StagingFromHeteroOrHomo)
     : Cntr{
           lifecycle::InternalConstructTag{},
 
@@ -4359,62 +4638,7 @@ constexpr seg_vector::Cntr<CntrTplArgList>::Cntr(
 
 template <CntrTplParamList>
 template <typename SegAllocatorLikeConstructArg,
-          typename DataAllocatorLikeConstructArg, typename SrcOriginInst,
-          typename SrcSegAllocatorLike, typename SrcDataAllocatorLike>
-constexpr seg_vector::Cntr<CntrTplArgList>::Cntr(
-    size_t seg_elem_slot_cnt,
-    SegAllocatorLikeConstructArg&& seg_alctr_like_construct_arg,
-    DataAllocatorLikeConstructArg&& data_alctr_like_construct_arg,
-    Cntr<family, OriginInst, SrcSegAllocatorLike, SrcDataAllocatorLike> const&
-        src_cntr)
-    requires(!en_staging)
-    : Cntr{
-          lifecycle::InternalConstructTag{},
-
-          seg_elem_slot_cnt,
-
-          &detail::empty_seq_cntr_inst<Elem>,
-
-          meta::Forward<SegAllocatorLikeConstructArg>(
-              seg_alctr_like_construct_arg),
-
-          meta::Forward<DataAllocatorLikeConstructArg>(
-              data_alctr_like_construct_arg),
-
-          src_cntr,
-      } {}
-
-template <CntrTplParamList>
-template <typename SegAllocatorLikeConstructArg,
-          typename DataAllocatorLikeConstructArg, typename SrcOriginInst,
-          typename SrcSegAllocatorLike, typename SrcDataAllocatorLike>
-constexpr seg_vector::Cntr<CntrTplArgList>::Cntr(
-    size_t seg_elem_slot_cnt, OriginInst* origin,
-    SegAllocatorLikeConstructArg&& seg_alctr_like_construct_arg,
-    DataAllocatorLikeConstructArg&& data_alctr_like_construct_arg,
-    Cntr<family, OriginInst, SrcSegAllocatorLike, SrcDataAllocatorLike> const&
-        src_cntr)
-    requires en_staging
-    : Cntr{
-          lifecycle::InternalConstructTag{},
-
-          seg_elem_slot_cnt,
-
-          origin,
-
-          meta::Forward<SegAllocatorLikeConstructArg>(
-              seg_alctr_like_construct_arg),
-
-          meta::Forward<DataAllocatorLikeConstructArg>(
-              data_alctr_like_construct_arg),
-
-          src_cntr,
-      } {}
-
-template <CntrTplParamList>
-template <typename SegAllocatorLikeConstructArg,
-          typename DataAllocatorLikeConstructArg, typename SrcOriginInst,
-          typename SrcSegAllocatorLike, typename SrcDataAllocatorLike>
+          typename DataAllocatorLikeConstructArg>
 constexpr seg_vector::Cntr<CntrTplArgList>::Cntr(
     size_t seg_elem_slot_cnt, Cntr* origin,
     SegAllocatorLikeConstructArg&& seg_alctr_like_construct_arg,
@@ -4437,13 +4661,71 @@ constexpr seg_vector::Cntr<CntrTplArgList>::Cntr(
 template <CntrTplParamList>
 template <typename SegAllocatorLikeConstructArg,
           typename DataAllocatorLikeConstructArg, typename SrcOriginInst,
+          seg_vector::MaterializationPolicy src_mat_policy,
+          typename SrcSegAllocatorLike, typename SrcDataAllocatorLike>
+constexpr seg_vector::Cntr<CntrTplArgList>::Cntr(
+    size_t seg_elem_slot_cnt,
+    SegAllocatorLikeConstructArg&& seg_alctr_like_construct_arg,
+    DataAllocatorLikeConstructArg&& data_alctr_like_construct_arg,
+    Cntr<family, SrcOriginInst, src_mat_policy, SrcSegAllocatorLike,
+         SrcDataAllocatorLike> const& src_cntr)
+    requires(family == Family::Standalone)
+    : Cntr{
+          lifecycle::InternalConstructTag{},
+
+          seg_elem_slot_cnt,
+
+          &detail::empty_seq_cntr_inst<Elem>,
+
+          meta::Forward<SegAllocatorLikeConstructArg>(
+              seg_alctr_like_construct_arg),
+
+          meta::Forward<DataAllocatorLikeConstructArg>(
+              data_alctr_like_construct_arg),
+
+          src_cntr,
+      } {}
+
+template <CntrTplParamList>
+template <typename SegAllocatorLikeConstructArg,
+          typename DataAllocatorLikeConstructArg, typename SrcOriginInst,
+          seg_vector::MaterializationPolicy src_mat_policy,
+          typename SrcSegAllocatorLike, typename SrcDataAllocatorLike>
+constexpr seg_vector::Cntr<CntrTplArgList>::Cntr(
+    size_t seg_elem_slot_cnt, OriginInst* origin,
+    SegAllocatorLikeConstructArg&& seg_alctr_like_construct_arg,
+    DataAllocatorLikeConstructArg&& data_alctr_like_construct_arg,
+    Cntr<family, SrcOriginInst, src_mat_policy, SrcSegAllocatorLike,
+         SrcDataAllocatorLike> const& src_cntr)
+    requires(family == Family::StagingFromHetero ||
+             family == Family::StagingFromHeteroOrHomo)
+    : Cntr{
+          lifecycle::InternalConstructTag{},
+
+          seg_elem_slot_cnt,
+
+          origin,
+
+          meta::Forward<SegAllocatorLikeConstructArg>(
+              seg_alctr_like_construct_arg),
+
+          meta::Forward<DataAllocatorLikeConstructArg>(
+              data_alctr_like_construct_arg),
+
+          src_cntr,
+      } {}
+
+template <CntrTplParamList>
+template <typename SegAllocatorLikeConstructArg,
+          typename DataAllocatorLikeConstructArg, typename SrcOriginInst,
+          seg_vector::MaterializationPolicy src_mat_policy,
           typename SrcSegAllocatorLike, typename SrcDataAllocatorLike>
 constexpr seg_vector::Cntr<CntrTplArgList>::Cntr(
     size_t seg_elem_slot_cnt, Cntr* origin,
     SegAllocatorLikeConstructArg&& seg_alctr_like_construct_arg,
     DataAllocatorLikeConstructArg&& data_alctr_like_construct_arg,
-    Cntr<family, OriginInst, SrcSegAllocatorLike, SrcDataAllocatorLike> const&
-        src_cntr)
+    Cntr<family, SrcOriginInst, src_mat_policy, SrcSegAllocatorLike,
+         SrcDataAllocatorLike> const& src_cntr)
     requires(family == Family::StagingFromHeteroOrHomo)
     : Cntr{
           lifecycle::InternalConstructTag{},
@@ -4496,7 +4778,7 @@ HomoCase:
     {
         if constexpr (family == Family::Standalone ||
                       family == Family::StagingFromHetero) {
-        } else if (family == Family::StagingFromHeteroOrHomo) {
+        } else if constexpr (family == Family::StagingFromHeteroOrHomo) {
             auto self_work{ detail::MakeCntrWork_(*this, OriginKind::Homo) };
 
             detail::EraseAll_(self_work,
@@ -4733,7 +5015,7 @@ HomoCase:
     {
         if constexpr (family == Family::Standalone ||
                       family == Family::StagingFromHetero) {
-        } else if (family == Family::StagingFromHeteroOrHomo) {
+        } else if constexpr (family == Family::StagingFromHeteroOrHomo) {
             auto self_work{ detail::MakeCntrWork_(
                 self, meta::AutoValueWrapper<OriginKind::Homo>{}) };
 
@@ -4787,7 +5069,7 @@ HomoCase:
     {
         if constexpr (family == Family::Standalone ||
                       family == Family::StagingFromHetero) {
-        } else if (family == Family::StagingFromHeteroOrHomo) {
+        } else if constexpr (family == Family::StagingFromHeteroOrHomo) {
             auto self_work{ detail::MakeCntrWork_(
                 self, meta::AutoValueWrapper<OriginKind::Homo>{}) };
 
@@ -4841,7 +5123,7 @@ HomoCase:
     {
         if constexpr (family == Family::Standalone ||
                       family == Family::StagingFromHetero) {
-        } else if (family == Family::StagingFromHeteroOrHomo) {
+        } else if constexpr (family == Family::StagingFromHeteroOrHomo) {
             auto self_work{ detail::MakeCntrWork_(
                 self, meta::AutoValueWrapper<OriginKind::Homo>{}) };
 
@@ -4895,7 +5177,7 @@ HomoCase:
     {
         if constexpr (family == Family::Standalone ||
                       family == Family::StagingFromHetero) {
-        } else if (family == Family::StagingFromHeteroOrHomo) {
+        } else if constexpr (family == Family::StagingFromHeteroOrHomo) {
             auto self_work{ detail::MakeCntrWork_(
                 self, meta::AutoValueWrapper<OriginKind::Homo>{}) };
 
@@ -4952,7 +5234,7 @@ HomoCase:
     {
         if constexpr (family == Family::Standalone ||
                       family == Family::StagingFromHetero) {
-        } else if (family == Family::StagingFromHeteroOrHomo) {
+        } else if constexpr (family == Family::StagingFromHeteroOrHomo) {
             auto self_work{ detail::MakeCntrWork_(
                 self, meta::AutoValueWrapper<OriginKind::Homo>{}) };
 
@@ -5012,7 +5294,7 @@ HomoCase:
     {
         if constexpr (family == Family::Standalone ||
                       family == Family::StagingFromHetero) {
-        } else if (family == Family::StagingFromHeteroOrHomo) {
+        } else if constexpr (family == Family::StagingFromHeteroOrHomo) {
             auto self_work{ detail::MakeCntrWork_(
                 self, meta::AutoValueWrapper<OriginKind::Homo>{}) };
 
@@ -5074,7 +5356,7 @@ HomoCase:
     {
         if constexpr (family == Family::Standalone ||
                       family == Family::StagingFromHetero) {
-        } else if (family == Family::StagingFromHeteroOrHomo) {
+        } else if constexpr (family == Family::StagingFromHeteroOrHomo) {
             auto self_work{ detail::MakeCntrWork_(
                 self, meta::AutoValueWrapper<OriginKind::Homo>{}) };
 
@@ -5167,7 +5449,7 @@ HomoCase:
     {
         if constexpr (family == Family::Standalone ||
                       family == Family::StagingFromHetero) {
-        } else if (family == Family::StagingFromHeteroOrHomo) {
+        } else if constexpr (family == Family::StagingFromHeteroOrHomo) {
             auto self_work{ detail::MakeCntrWork_(
                 self, meta::AutoValueWrapper<OriginKind::Homo>{}) };
 
@@ -5258,7 +5540,7 @@ HomoCase:
     {
         if constexpr (family == Family::Standalone ||
                       family == Family::StagingFromHetero) {
-        } else if (family == Family::StagingFromHeteroOrHomo) {
+        } else if constexpr (family == Family::StagingFromHeteroOrHomo) {
             auto self_work{ detail::MakeCntrWork_(
                 self, meta::AutoValueWrapper<OriginKind::Homo>{}) };
 
@@ -5311,7 +5593,7 @@ HomoCase:
     {
         if constexpr (family == Family::Standalone ||
                       family == Family::StagingFromHetero) {
-        } else if (family == Family::StagingFromHeteroOrHomo) {
+        } else if constexpr (family == Family::StagingFromHeteroOrHomo) {
             auto self_work{ detail::MakeCntrWork_(
                 self, meta::AutoValueWrapper<OriginKind::Homo>{}) };
 
@@ -5363,7 +5645,7 @@ HomoCase:
     {
         if constexpr (family == Family::Standalone ||
                       family == Family::StagingFromHetero) {
-        } else if (family == Family::StagingFromHeteroOrHomo) {
+        } else if constexpr (family == Family::StagingFromHeteroOrHomo) {
             auto self_work{ detail::MakeCntrWork_(
                 self, meta::AutoValueWrapper<OriginKind::Homo>{}) };
 
@@ -6822,7 +7104,7 @@ HomoCase:
     {
         if constexpr (family == Family::Standalone ||
                       family == Family::StagingFromHetero) {
-        } else if (family == Family::StagingFromHeteroOrHomo) {
+        } else if constexpr (family == Family::StagingFromHeteroOrHomo) {
             auto self_work{ detail::MakeCntrWork_(
                 self, meta::AutoValueWrapper<OriginKind::Homo>{}) };
 
@@ -6834,6 +7116,44 @@ HomoCase:
         return;
     }
 #endif
+}
+
+template <CntrTplParamList>
+constexpr std::deque<conservative_staging_model::Seg>
+seg_vector::Cntr<CntrTplArgList>::GetCanonicalSegSeq(this Cntr const& self) {
+    detail::CheckCntr_(self);
+
+    Node<en_staging>* lb{ self.lb };
+    Node<en_staging>* rb{ self.rb };
+
+    std::deque<conservative_staging_model::Seg> ret;
+
+    Color<en_staging>* prv_color;
+    Node<en_staging>* n{ bin_tree::StepR(lb) };
+
+    for (; n != rb; n = bin_tree::StepR(n)) {
+        Seg<en_staging>* seg{ detail::NToSeg_(n) };
+
+        if (seg->color == ref_color) {
+            ret.push_back(conservative_staging_model::Seg{
+                .is_ref{ true },
+                .ref_beg{ seg->ref.beg },
+                .elem_cnt{ seg->ref.elem_cnt },
+            });
+        } else if (!ret.empty() && prv_color == dat_color) {
+            ret.back().elem_cnt += seg->dat.elem_cnt;
+        } else {
+            ret.push_back(conservative_staging_model::Seg{
+                .is_ref{ false },
+                .ref_beg{ 0 },
+                .elem_cnt{ seg->dat.elem_cnt },
+            });
+        }
+
+        prv_color = seg->color;
+    }
+
+    return ret;
 }
 
 }  // namespace zeta::core
