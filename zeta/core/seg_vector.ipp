@@ -2276,13 +2276,13 @@ constexpr void ReadWrite_  // NOLINT(misc-use-internal-linkage)
                                                      seg_elem_cnt - seg_idx) };
             size_t cnt_c{ seg_elem_cnt - cnt_a - cnt_b };
 
-            size_t needed_seg_cnt{ integral_math::CeilDiv(cnt_b,
-                                                          seg_elem_slot_cnt) };
+            size_t cnt_b_seg_cnt{ integral_math::CeilDiv(cnt_b,
+                                                         seg_elem_slot_cnt) };
 
             if ((mat_policy == MaterializationPolicy::Opportunistic ||
                  (cnt_a == 0 && cnt_c == 0)) &&
-                integral_math::CeilDiv(seg_elem_cnt, seg_elem_slot_cnt) ==
-                    needed_seg_cnt) {
+                integral_math::CeilDiv(seg_elem_cnt, seg_elem_slot_cnt) <=
+                    cnt_b_seg_cnt + 2) {
                 goto WRITE;
             }
 
@@ -2290,15 +2290,15 @@ constexpr void ReadWrite_  // NOLINT(misc-use-internal-linkage)
                 bool mat_ab_en{
                     (mat_policy == MaterializationPolicy::Opportunistic ||
                      cnt_a == 0) &&
-                    integral_math::CeilDiv(cnt_a + cnt_b, seg_elem_slot_cnt) ==
-                        needed_seg_cnt
+                    integral_math::CeilDiv(cnt_a + cnt_b, seg_elem_slot_cnt) <=
+                        cnt_b_seg_cnt + 1
                 };
 
                 bool mat_bc_en{
                     (mat_policy == MaterializationPolicy::Opportunistic ||
                      cnt_c == 0) &&
-                    integral_math::CeilDiv(cnt_c + cnt_b, seg_elem_slot_cnt) ==
-                        needed_seg_cnt
+                    integral_math::CeilDiv(cnt_c + cnt_b, seg_elem_slot_cnt) <=
+                        cnt_b_seg_cnt + 1
                 };
 
                 switch (static_cast<unsigned>(mat_ab_en) * 0b10 +

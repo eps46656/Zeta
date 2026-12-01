@@ -6,23 +6,22 @@
 #include <zeta/core/integral_utils.hpp>
 #include <zeta/core/lifecycle.hpp>
 #include <zeta/core/lin_seq_endpoint.ipp>
-#include <zeta/core/multi_level_data_table.ipp>
-#include <zeta/core/multi_level_ptr_table.ipp>
+#include <zeta/core/multi_level_table.ipp>
 #include <zeta/core_test/pod_value.hpp>
 #include <zeta/core_test/random.hpp>
 #include <zeta/core_test/sample_object.hpp>
 #include <zeta/core_test/std_allocator.hpp>
 #include <zeta/core_test/timer.hpp>
 
-namespace MLPT = zeta::core::multi_level_ptr_table;
-namespace MLDT = zeta::core::multi_level_data_table;
+namespace MLT = zeta::core::multi_level_table;
 
 struct MultiLevelPtrTableMap {
-    MLPT::BranchNum branch_nums[MLPT::level_max];
+    MLT::BranchNum branch_nums[MLT::level_max];
 
     zeta::core_test::std_allocator::Allocator nav_node_alctr;
 
-    MLPT::Cntr<unsigned short, zeta::core_test::std_allocator::Allocator*> mlpt;
+    MLT::PtrTable<unsigned short, zeta::core_test::std_allocator::Allocator*>
+        mlpt;
 
     using K =
         zeta::core::static_seq::MakeLinearStaticIntegralSeq<size_t, 0, 1, 0>;
@@ -56,7 +55,7 @@ struct MultiLevelPtrTableMap {
         return idx;
     }
 
-    constexpr void SetIdxes_(size_t idx, MLPT::BranchNum* dst_idxes) const {
+    constexpr void SetIdxes_(size_t idx, MLT::BranchNum* dst_idxes) const {
         unsigned level{ this->mlpt.level };
 
         for (unsigned level_i{ 0 }; level_i < level; ++level_i) {
@@ -78,7 +77,7 @@ struct MultiLevelPtrTableMap {
     constexpr size_t GetCapacity() { return this->mlpt.GetMaxElemCnt(); }
 
     constexpr void** Access(size_t idx) {
-        MLPT::BranchNum idxes[MLPT::level_max];
+        MLT::BranchNum idxes[MLT::level_max];
 
         this->SetIdxes_(idx, idxes);
 
@@ -86,10 +85,10 @@ struct MultiLevelPtrTableMap {
             zeta::core::lin_seq_endpoint::provider::Provider<
                 zeta::core::lifecycle::StorageView<
                     zeta::core::lifecycle::StorageSemantics::ConstLeftObj,
-                    MLPT::BranchNum>>{
+                    MLT::BranchNum>>{
                 .data{ idxes + (this->mlpt.level - 1) },
-                .elem_stride = -static_cast<ptrdiff_t>(sizeof(MLPT::BranchNum)),
-                .elem_cnt    = MLPT::level_max,
+                .elem_stride = -static_cast<ptrdiff_t>(sizeof(MLT::BranchNum)),
+                .elem_cnt    = MLT::level_max,
             }) };
 
         this->SanityCheck();
@@ -98,21 +97,23 @@ struct MultiLevelPtrTableMap {
     }
 
     constexpr void Insert(size_t idx, void* val) {
-        MLPT::BranchNum idxes[MLPT::level_max];
+        MLT::BranchNum idxes[MLT::level_max];
 
         this->SetIdxes_(idx, idxes);
 
         void* n{ this->mlpt
-                     .Insert(zeta::core::lin_seq_endpoint::provider::Provider<
+                     .Insert(
+                         zeta::core::lin_seq_endpoint::provider::Provider<
                              zeta::core::lifecycle::StorageView<
                                  zeta::core::lifecycle::StorageSemantics::
                                      ConstLeftObj,
-                                 MLPT::BranchNum>>{
-                         .data{ idxes + (this->mlpt.level - 1) },
-                         .elem_stride =
-                             -static_cast<ptrdiff_t>(sizeof(MLPT::BranchNum)),
-                         .elem_cnt = MLPT::level_max,
-                     })
+                                 MLT::BranchNum>>{
+                             .data{ idxes + (this->mlpt.level - 1) },
+                             .elem_stride = -static_cast<ptrdiff_t>(
+                                 sizeof(MLT::BranchNum)),
+                             .elem_cnt = MLT::level_max,
+                         },
+                         zeta::core::seq_endpoint::provider::BasicProvider{})
                      .first };
 
         ZETA_Core_DebugUtils_Diag_PromiseAssert(n != nullptr);
@@ -123,24 +124,26 @@ struct MultiLevelPtrTableMap {
     }
 
     constexpr void Erase(size_t idx) {
-        MLPT::BranchNum idxes[MLPT::level_max];
+        MLT::BranchNum idxes[MLT::level_max];
 
         this->SetIdxes_(idx, idxes);
 
-        this->mlpt.Erase(zeta::core::lin_seq_endpoint::provider::Provider<
-                         zeta::core::lifecycle::StorageView<
-                             zeta::core::lifecycle::StorageSemantics::LeftObj,
-                             MLPT::BranchNum>>{
-            .data{ idxes + (this->mlpt.level - 1) },
-            .elem_stride = -static_cast<ptrdiff_t>(sizeof(MLPT::BranchNum)),
-            .elem_cnt    = MLPT::level_max,
-        });
+        this->mlpt.Erase(
+            zeta::core::lin_seq_endpoint::provider::Provider<
+                zeta::core::lifecycle::StorageView<
+                    zeta::core::lifecycle::StorageSemantics::LeftObj,
+                    MLT::BranchNum>>{
+                .data{ idxes + (this->mlpt.level - 1) },
+                .elem_stride = -static_cast<ptrdiff_t>(sizeof(MLT::BranchNum)),
+                .elem_cnt    = MLT::level_max,
+            },
+            zeta::core::seq_endpoint::acceptor::BasicAcceptor{});
 
         this->SanityCheck();
     }
 
     constexpr size_t FindPrev(size_t idx) {
-        MLPT::BranchNum idxes[MLPT::level_max];
+        MLT::BranchNum idxes[MLT::level_max];
 
         this->SetIdxes_(idx, idxes);
 
@@ -148,18 +151,18 @@ struct MultiLevelPtrTableMap {
             zeta::core::lin_seq_endpoint::provider::Provider<
                 zeta::core::lifecycle::StorageView<
                     zeta::core::lifecycle::StorageSemantics::ConstLeftObj,
-                    MLPT::BranchNum>>{
+                    MLT::BranchNum>>{
                 .data{ idxes + (this->mlpt.level - 1) },
-                .elem_stride = -static_cast<ptrdiff_t>(sizeof(MLPT::BranchNum)),
-                .elem_cnt    = MLPT::level_max,
+                .elem_stride = -static_cast<ptrdiff_t>(sizeof(MLT::BranchNum)),
+                .elem_cnt    = MLT::level_max,
             },
             zeta::core::lin_seq_endpoint::acceptor::Acceptor<
                 zeta::core::lifecycle::StorageView<
                     zeta::core::lifecycle::StorageSemantics::LeftObj,
-                    MLPT::BranchNum>>{
+                    MLT::BranchNum>>{
                 .data{ idxes + (this->mlpt.level - 1) },
-                .elem_stride = -static_cast<ptrdiff_t>(sizeof(MLPT::BranchNum)),
-                .elem_cnt    = MLPT::level_max,
+                .elem_stride = -static_cast<ptrdiff_t>(sizeof(MLT::BranchNum)),
+                .elem_cnt    = MLT::level_max,
             }) };
 
         this->SanityCheck();
@@ -168,25 +171,25 @@ struct MultiLevelPtrTableMap {
     }
 
     constexpr size_t FindNext(size_t idx) {
-        MLPT::BranchNum idxes[MLPT::level_max];
+        MLT::BranchNum idxes[MLT::level_max];
         SetIdxes_(idx, idxes);
 
         void* n{ this->mlpt.FindNextIncl(
             zeta::core::lin_seq_endpoint::provider::Provider<
                 zeta::core::lifecycle::StorageView<
                     zeta::core::lifecycle::StorageSemantics::ConstLeftObj,
-                    MLPT::BranchNum>>{
+                    MLT::BranchNum>>{
                 .data{ idxes + (this->mlpt.level - 1) },
-                .elem_stride = -static_cast<ptrdiff_t>(sizeof(MLPT::BranchNum)),
-                .elem_cnt    = MLPT::level_max,
+                .elem_stride = -static_cast<ptrdiff_t>(sizeof(MLT::BranchNum)),
+                .elem_cnt    = MLT::level_max,
             },
             zeta::core::lin_seq_endpoint::acceptor::Acceptor<
                 zeta::core::lifecycle::StorageView<
                     zeta::core::lifecycle::StorageSemantics::LeftObj,
-                    MLPT::BranchNum>>{
+                    MLT::BranchNum>>{
                 .data{ idxes + (this->mlpt.level - 1) },
-                .elem_stride = -static_cast<ptrdiff_t>(sizeof(MLPT::BranchNum)),
-                .elem_cnt    = MLPT::level_max,
+                .elem_stride = -static_cast<ptrdiff_t>(sizeof(MLT::BranchNum)),
+                .elem_cnt    = MLT::level_max,
             }) };
 
         this->SanityCheck();
@@ -195,7 +198,7 @@ struct MultiLevelPtrTableMap {
     }
 
     constexpr std::vector<std::pair<size_t, void*>> Dump() {
-        MLPT::BranchNum idxes[MLPT::level_max];
+        MLT::BranchNum idxes[MLT::level_max];
         SetIdxes_(0, idxes);
 
         std::vector<std::pair<size_t, void*>> ret;
@@ -204,18 +207,18 @@ struct MultiLevelPtrTableMap {
             zeta::core::lin_seq_endpoint::provider::Provider<
                 zeta::core::lifecycle::StorageView<
                     zeta::core::lifecycle::StorageSemantics::ConstLeftObj,
-                    MLPT::BranchNum>>{
+                    MLT::BranchNum>>{
                 .data{ idxes + (this->mlpt.level - 1) },
-                .elem_stride = -static_cast<ptrdiff_t>(sizeof(MLPT::BranchNum)),
-                .elem_cnt    = MLPT::level_max,
+                .elem_stride = -static_cast<ptrdiff_t>(sizeof(MLT::BranchNum)),
+                .elem_cnt    = MLT::level_max,
             },
             zeta::core::lin_seq_endpoint::acceptor::Acceptor<
                 zeta::core::lifecycle::StorageView<
                     zeta::core::lifecycle::StorageSemantics::LeftObj,
-                    MLPT::BranchNum>>{
+                    MLT::BranchNum>>{
                 .data{ idxes + (this->mlpt.level - 1) },
-                .elem_stride = -static_cast<ptrdiff_t>(sizeof(MLPT::BranchNum)),
-                .elem_cnt    = MLPT::level_max,
+                .elem_stride = -static_cast<ptrdiff_t>(sizeof(MLT::BranchNum)),
+                .elem_cnt    = MLT::level_max,
             }) };
 
         while (n != nullptr) {
@@ -233,20 +236,20 @@ struct MultiLevelPtrTableMap {
                 zeta::core::lin_seq_endpoint::provider::Provider<
                     zeta::core::lifecycle::StorageView<
                         zeta::core::lifecycle::StorageSemantics::ConstLeftObj,
-                        MLPT::BranchNum>>{
+                        MLT::BranchNum>>{
                     .data{ idxes + (this->mlpt.level - 1) },
                     .elem_stride =
-                        -static_cast<ptrdiff_t>(sizeof(MLPT::BranchNum)),
-                    .elem_cnt = MLPT::level_max,
+                        -static_cast<ptrdiff_t>(sizeof(MLT::BranchNum)),
+                    .elem_cnt = MLT::level_max,
                 },
                 zeta::core::lin_seq_endpoint::acceptor::Acceptor<
                     zeta::core::lifecycle::StorageView<
                         zeta::core::lifecycle::StorageSemantics::LeftObj,
-                        MLPT::BranchNum>>{
+                        MLT::BranchNum>>{
                     .data{ idxes + (this->mlpt.level - 1) },
                     .elem_stride =
-                        -static_cast<ptrdiff_t>(sizeof(MLPT::BranchNum)),
-                    .elem_cnt = MLPT::level_max,
+                        -static_cast<ptrdiff_t>(sizeof(MLT::BranchNum)),
+                    .elem_cnt = MLT::level_max,
                 });
         }
 
@@ -256,14 +259,14 @@ struct MultiLevelPtrTableMap {
 
 template <typename T>
 struct MultiLevelDataTableMap {
-    MLDT::BranchNum branch_nums[MLDT::level_max];
+    MLT::BranchNum branch_nums[MLT::level_max];
 
     zeta::core_test::std_allocator::Allocator nav_node_alctr;
     zeta::core_test::std_allocator::Allocator data_node_alctr;
 
-    MLDT::Cntr<unsigned _BitInt(128), T,
-               zeta::core_test::std_allocator::Allocator*,
-               zeta::core_test::std_allocator::Allocator*>
+    MLT::DataTable<unsigned _BitInt(128), T,
+                   zeta::core_test::std_allocator::Allocator*,
+                   zeta::core_test::std_allocator::Allocator*>
         mldt;
 
     constexpr void SanityCheck() {
@@ -311,7 +314,7 @@ struct MultiLevelDataTableMap {
         return idx;
     }
 
-    constexpr void SetIdxes_(size_t idx, MLDT::BranchNum* dst_idxes) const {
+    constexpr void SetIdxes_(size_t idx, MLT::BranchNum* dst_idxes) const {
         int level{ static_cast<int>(this->mldt.level) };
 
         for (int level_i{ 0 }; level_i < level; ++level_i) {
@@ -324,18 +327,18 @@ struct MultiLevelDataTableMap {
     constexpr size_t GetCapacity() { return this->mldt.GetMaxElemCnt(); }
 
     constexpr T* Access(size_t idx) {
-        MLDT::BranchNum idxes[MLDT::level_max];
+        MLT::BranchNum idxes[MLT::level_max];
 
         this->SetIdxes_(idx, idxes);
 
-        void* n = this->mldt.Access(
+        T* n = this->mldt.Access(
             zeta::core::lin_seq_endpoint::provider::Provider<
                 zeta::core::lifecycle::StorageView<
                     zeta::core::lifecycle::StorageSemantics::ConstLeftObj,
-                    MLDT::BranchNum>>{
+                    MLT::BranchNum>>{
                 .data{ idxes + (this->mldt.level - 1) },
-                .elem_stride = -static_cast<ptrdiff_t>(sizeof(MLDT::BranchNum)),
-                .elem_cnt    = MLDT::level_max,
+                .elem_stride = -static_cast<ptrdiff_t>(sizeof(MLT::BranchNum)),
+                .elem_cnt    = MLT::level_max,
             });
 
         this->SanityCheck();
@@ -344,24 +347,24 @@ struct MultiLevelDataTableMap {
     }
 
     constexpr void Insert(size_t idx, T const& val) {
-        MLDT::BranchNum idxes[MLDT::level_max];
+        MLT::BranchNum idxes[MLT::level_max];
 
         this->SetIdxes_(idx, idxes);
 
-        void* n{ this->mldt
-                     .Insert(
-                         zeta::core::lin_seq_endpoint::provider::Provider<
-                             zeta::core::lifecycle::StorageView<
-                                 zeta::core::lifecycle::StorageSemantics::
-                                     ConstLeftObj,
-                                 MLDT::BranchNum>>{
-                             .data{ idxes + (this->mldt.level - 1) },
-                             .elem_stride = -static_cast<ptrdiff_t>(
-                                 sizeof(MLDT::BranchNum)),
-                             .elem_cnt = MLDT::level_max,
-                         },
-                         zeta::core::seq_endpoint::provider::BasicProvider{})
-                     .first };
+        T* n{ this->mldt
+                  .Insert(
+                      zeta::core::lin_seq_endpoint::provider::Provider<
+                          zeta::core::lifecycle::StorageView<
+                              zeta::core::lifecycle::StorageSemantics::
+                                  ConstLeftObj,
+                              MLT::BranchNum>>{
+                          .data{ idxes + (this->mldt.level - 1) },
+                          .elem_stride =
+                              -static_cast<ptrdiff_t>(sizeof(MLT::BranchNum)),
+                          .elem_cnt = MLT::level_max,
+                      },
+                      zeta::core::seq_endpoint::provider::BasicProvider{})
+                  .first };
 
         ZETA_Core_DebugUtils_Diag_PromiseAssert(n != nullptr);
 
@@ -371,16 +374,16 @@ struct MultiLevelDataTableMap {
     }
 
     constexpr void Erase(size_t idx) {
-        MLDT::BranchNum idxes[MLDT::level_max];
+        MLT::BranchNum idxes[MLT::level_max];
 
         this->SetIdxes_(idx, idxes);
 
         this->mldt.Erase(
             zeta::core::lin_seq_endpoint::provider::Provider<
-                zeta::core::lifecycle::ConstLeftObjView<MLDT::BranchNum>>{
+                zeta::core::lifecycle::ConstLeftObjView<MLT::BranchNum>>{
                 .data{ idxes + (this->mldt.level - 1) },
-                .elem_stride = -static_cast<ptrdiff_t>(sizeof(MLDT::BranchNum)),
-                .elem_cnt    = MLDT::level_max,
+                .elem_stride = -static_cast<ptrdiff_t>(sizeof(MLT::BranchNum)),
+                .elem_cnt    = MLT::level_max,
             },
             zeta::core::seq_endpoint::acceptor::BasicAcceptor{});
 
@@ -388,7 +391,7 @@ struct MultiLevelDataTableMap {
     }
 
     constexpr size_t FindPrev(size_t idx) {
-        MLDT::BranchNum idxes[MLDT::level_max];
+        MLT::BranchNum idxes[MLT::level_max];
 
         this->SetIdxes_(idx, idxes);
 
@@ -396,18 +399,18 @@ struct MultiLevelDataTableMap {
             zeta::core::lin_seq_endpoint::provider::Provider<
                 zeta::core::lifecycle::StorageView<
                     zeta::core::lifecycle::StorageSemantics::ConstLeftObj,
-                    MLDT::BranchNum>>{
+                    MLT::BranchNum>>{
                 .data{ idxes + (this->mldt.level - 1) },
-                .elem_stride = -static_cast<ptrdiff_t>(sizeof(MLDT::BranchNum)),
-                .elem_cnt    = MLDT::level_max,
+                .elem_stride = -static_cast<ptrdiff_t>(sizeof(MLT::BranchNum)),
+                .elem_cnt    = MLT::level_max,
             },
             zeta::core::lin_seq_endpoint::acceptor::Acceptor<
                 zeta::core::lifecycle::StorageView<
                     zeta::core::lifecycle::StorageSemantics::LeftObj,
-                    MLDT::BranchNum>>{
+                    MLT::BranchNum>>{
                 .data{ idxes + (this->mldt.level - 1) },
-                .elem_stride = -static_cast<ptrdiff_t>(sizeof(MLDT::BranchNum)),
-                .elem_cnt    = MLDT::level_max,
+                .elem_stride = -static_cast<ptrdiff_t>(sizeof(MLT::BranchNum)),
+                .elem_cnt    = MLT::level_max,
             }) };
 
         this->SanityCheck();
@@ -416,25 +419,25 @@ struct MultiLevelDataTableMap {
     }
 
     constexpr size_t FindNext(size_t idx) {
-        MLDT::BranchNum idxes[MLDT::level_max];
+        MLT::BranchNum idxes[MLT::level_max];
         this->SetIdxes_(idx, idxes);
 
         void* n{ this->mldt.FindNextIncl(
             zeta::core::lin_seq_endpoint::provider::Provider<
                 zeta::core::lifecycle::StorageView<
                     zeta::core::lifecycle::StorageSemantics::ConstLeftObj,
-                    MLDT::BranchNum>>{
+                    MLT::BranchNum>>{
                 .data{ idxes + (this->mldt.level - 1) },
-                .elem_stride = -static_cast<ptrdiff_t>(sizeof(MLDT::BranchNum)),
-                .elem_cnt    = MLDT::level_max,
+                .elem_stride = -static_cast<ptrdiff_t>(sizeof(MLT::BranchNum)),
+                .elem_cnt    = MLT::level_max,
             },
             zeta::core::lin_seq_endpoint::acceptor::Acceptor<
                 zeta::core::lifecycle::StorageView<
                     zeta::core::lifecycle::StorageSemantics::LeftObj,
-                    MLDT::BranchNum>>{
+                    MLT::BranchNum>>{
                 .data{ idxes + (this->mldt.level - 1) },
-                .elem_stride = -static_cast<ptrdiff_t>(sizeof(MLDT::BranchNum)),
-                .elem_cnt    = MLDT::level_max,
+                .elem_stride = -static_cast<ptrdiff_t>(sizeof(MLT::BranchNum)),
+                .elem_cnt    = MLT::level_max,
             }) };
 
         this->SanityCheck();
@@ -443,7 +446,7 @@ struct MultiLevelDataTableMap {
     }
 
     constexpr std::vector<std::pair<size_t, T>> Dump() {
-        MLDT::BranchNum idxes[MLDT::level_max];
+        MLT::BranchNum idxes[MLT::level_max];
 
         this->SetIdxes_(0, idxes);
 
@@ -453,18 +456,18 @@ struct MultiLevelDataTableMap {
             zeta::core::lin_seq_endpoint::provider::Provider<
                 zeta::core::lifecycle::StorageView<
                     zeta::core::lifecycle::StorageSemantics::ConstLeftObj,
-                    MLDT::BranchNum>>{
+                    MLT::BranchNum>>{
                 .data{ idxes + (this->mldt.level - 1) },
-                .elem_stride = -static_cast<ptrdiff_t>(sizeof(MLDT::BranchNum)),
-                .elem_cnt    = MLDT::level_max,
+                .elem_stride = -static_cast<ptrdiff_t>(sizeof(MLT::BranchNum)),
+                .elem_cnt    = MLT::level_max,
             },
             zeta::core::lin_seq_endpoint::acceptor::Acceptor<
                 zeta::core::lifecycle::StorageView<
                     zeta::core::lifecycle::StorageSemantics::LeftObj,
-                    MLDT::BranchNum>>{
+                    MLT::BranchNum>>{
                 .data{ idxes + (this->mldt.level - 1) },
-                .elem_stride = -static_cast<ptrdiff_t>(sizeof(MLDT::BranchNum)),
-                .elem_cnt    = MLDT::level_max,
+                .elem_stride = -static_cast<ptrdiff_t>(sizeof(MLT::BranchNum)),
+                .elem_cnt    = MLT::level_max,
             }) };
 
         while (n != nullptr) {
@@ -480,20 +483,20 @@ struct MultiLevelDataTableMap {
                 zeta::core::lin_seq_endpoint::provider::Provider<
                     zeta::core::lifecycle::StorageView<
                         zeta::core::lifecycle::StorageSemantics::ConstLeftObj,
-                        MLDT::BranchNum>>{
+                        MLT::BranchNum>>{
                     .data{ idxes + (this->mldt.level - 1) },
                     .elem_stride =
-                        -static_cast<ptrdiff_t>(sizeof(MLDT::BranchNum)),
-                    .elem_cnt = MLDT::level_max,
+                        -static_cast<ptrdiff_t>(sizeof(MLT::BranchNum)),
+                    .elem_cnt = MLT::level_max,
                 },
                 zeta::core::lin_seq_endpoint::acceptor::Acceptor<
                     zeta::core::lifecycle::StorageView<
                         zeta::core::lifecycle::StorageSemantics::LeftObj,
-                        MLDT::BranchNum>>{
+                        MLT::BranchNum>>{
                     .data{ idxes + (this->mldt.level - 1) },
                     .elem_stride =
-                        -static_cast<ptrdiff_t>(sizeof(MLDT::BranchNum)),
-                    .elem_cnt = MLDT::level_max,
+                        -static_cast<ptrdiff_t>(sizeof(MLT::BranchNum)),
+                    .elem_cnt = MLT::level_max,
                 });
         }
 
@@ -685,7 +688,7 @@ inline void main1() {
 
     zeta::core_test::random::SetRandomSeed(seed);
 
-#if 0
+#if 1
     using T = void*;
     MultiLevelPtrTableMap zeta_map;
 #else

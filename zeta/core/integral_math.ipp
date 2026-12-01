@@ -66,7 +66,7 @@ constexpr Num integral_math::CeilDiv(Num x, Num y) {
 
     ZETA_Core_DebugUtils_Diag_PromiseAssert(0 < y);
 
-    return x / y + static_cast<Num>(x % y != 0 ? 1 : 0);
+    return x / y + static_cast<Num>(x % y != 0);
 }
 
 template <typename Num>

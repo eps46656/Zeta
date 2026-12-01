@@ -76,9 +76,6 @@ inline void test_seq_cntr() {
         // zeta::core::SeqCntr_Assign(seq_cntr_b, seq_cntr_a_origin);
 
         zeta::core_test::seq_cntr_utils::DoRandomOperations(
-            std::vector<zeta::core::poly_seq_cntr::Cntr<Elem>*>{ &seq_cntr_a,
-                                                                 &seq_cntr_b },
-
             256,  // iter_cnt
 
             max_op_size,  // read_max_op_size
@@ -93,7 +90,10 @@ inline void test_seq_cntr() {
             max_op_size,  // cursor_step_l_max_op_size
             max_op_size,  // cursor_step_r_max_op_size
             max_op_size,  // cursor_advance_l_op_size
-            max_op_size   // cursor_advance_r_op_size
+            max_op_size,  // cursor_advance_r_op_size
+
+            &seq_cntr_a,
+            &seq_cntr_b  //
         );
     }
 
@@ -128,10 +128,8 @@ inline void test_staging_seg_vector() {
 
     size_t origin_size{ 1024 };
 
-    zeta::core_test::seq_cntr_utils::MirrorRandomInit(
-        std::vector<zeta::core::poly_seq_cntr::Cntr<Elem>*>{
-            &seq_cntr_a_origin },
-        origin_size);
+    zeta::core_test::seq_cntr_utils::MirrorRandomInit(origin_size,
+                                                      &seq_cntr_a_origin);
 
     zeta::core::poly_seq_cntr::Cntr<Elem> seq_cntr_a{
         zeta::core_test::debug_deque_utils::Create<Elem>()
@@ -163,9 +161,6 @@ inline void test_staging_seg_vector() {
         zeta::core_test::seq_cntr_utils::Sanitize(&seq_cntr_b);
 
         zeta::core_test::seq_cntr_utils::DoRandomOperations(
-            std::vector<zeta::core::poly_seq_cntr::Cntr<Elem>*>{ &seq_cntr_a,
-                                                                 &seq_cntr_b },
-
             256,  // iter_cnt
 
             max_op_size,  // read_max_op_size
@@ -180,7 +175,10 @@ inline void test_staging_seg_vector() {
             max_op_size,  // cursor_step_l_max_op_size
             max_op_size,  // cursor_step_r_max_op_size
             max_op_size,  // cursor_advance_l_op_size
-            max_op_size   // cursor_advance_r_op_size
+            max_op_size,  // cursor_advance_r_op_size
+
+            &seq_cntr_a,
+            &seq_cntr_b  //
         );
     }
 

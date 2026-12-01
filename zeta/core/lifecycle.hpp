@@ -368,6 +368,8 @@ struct StorageView<StorageSemantics::Null, Obj_> {
 
     using Obj = Obj_;
 
+    static constexpr Obj* ptr{ nullptr };
+
     constexpr StorageView() = default;
 
     constexpr StorageView(StorageView const& from_view) = default;

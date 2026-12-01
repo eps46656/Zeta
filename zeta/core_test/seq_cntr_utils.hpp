@@ -130,6 +130,45 @@ struct RollHashAcceptor {
     }
 };
 
+template <core::seq_cntr::IsSeqCntrInst SeqCntrInst0>
+constexpr auto MirrorGetElemType() {
+    return core::seq_cntr::GetElemType<SeqCntrInst0>();
+}
+
+template <core::seq_cntr::IsSeqCntrInst SeqCntrInst0,
+          core::seq_cntr::IsSeqCntrInst SeqCntrInst1,
+          core::seq_cntr::IsSeqCntrInst... SeqCntrInst>
+constexpr auto MirrorGetElemType() {
+    auto elem_type_a{ core::seq_cntr::GetElemType<SeqCntrInst0>() };
+
+    auto elem_type_b{ (MirrorGetElemType<SeqCntrInst1, SeqCntrInst...>)() };
+
+    static_assert(core::meta::IsSame<
+                  core::meta::GetTypeWrapperType<decltype(elem_type_a)>,
+                  core::meta::GetTypeWrapperType<decltype(elem_type_b)>>);
+
+    return elem_type_a;
+}
+
+template <core::seq_cntr::IsSeqCntrInst SeqCntrInst0>
+constexpr size_t MirrorGetElemCnt(SeqCntrInst0* sc0) {
+    return core::seq_cntr::GetElemCnt(*sc0);
+}
+
+template <core::seq_cntr::IsSeqCntrInst SeqCntrInst0,
+          core::seq_cntr::IsSeqCntrInst SeqCntrInst1,
+          core::seq_cntr::IsSeqCntrInst... SeqCntrInst>
+constexpr size_t MirrorGetElemCnt(SeqCntrInst0* sc0, SeqCntrInst1* sc1,
+                                  SeqCntrInst*... scs) {
+    size_t elem_cnt_a{ (MirrorGetElemCnt)(sc0) };
+
+    size_t elem_cnt_b{ (MirrorGetElemCnt)(sc1, scs...) };
+
+    ZETA_Core_DebugUtils_Diag_PromiseAssert(elem_cnt_a == elem_cnt_b);
+
+    return elem_cnt_a;
+}
+
 template <typename SeqCntr, core::lifecycle::IsDstStorageView DstStorageView>
 constexpr void Read_(SeqCntr* sc, size_t idx, size_t cnt, DstStorageView dst,
                      size_t dst_stride) {
@@ -421,7 +460,7 @@ constexpr void PopL(SeqCntr* sc, size_t cnt, DstStorageView dst,
 
     Cursor* dst_cursor{ test_dst_cursor ? &dst_cursor_storage : nullptr };
 
-    if (dst.ptr == nullptr) {
+    if constexpr (dst.IsNull()) {
         core::seq_cntr::PopL(*sc, cnt,
                              core::seq_endpoint::acceptor::BasicAcceptor{},
                              dst_cursor);
@@ -656,7 +695,7 @@ constexpr void Erase(SeqCntr* sc, size_t idx, size_t cnt, DstStorageView dst,
 }
 
 template <typename SeqCntr>
-void CheckCursor(SeqCntr* sc, size_t max_op_size) {
+constexpr void CheckCursor(SeqCntr* sc, size_t max_op_size) {
     ZETA_Core_DebugUtils_Diag_PromiseAssert(sc != nullptr);
 
     size_t size{ core::seq_cntr::GetElemCnt(*sc) };
@@ -737,7 +776,7 @@ void CheckCursor(SeqCntr* sc, size_t max_op_size) {
 }
 
 template <typename SeqCntr>
-size_t MirrorGetElemCnt(std::vector<SeqCntr*> const& scs) {
+constexpr size_t MirrorGetElemCnt(std::vector<SeqCntr*> const& scs) {
     ZETA_Core_DebugUtils_Diag_PromiseAssert(!scs.empty());
 
     size_t elem_cnt{ core::seq_cntr::GetElemCnt(*scs[0]) };
@@ -751,13 +790,101 @@ size_t MirrorGetElemCnt(std::vector<SeqCntr*> const& scs) {
 }
 
 template <typename SeqCntr>
-void MirrorRandomRead(std::vector<SeqCntr*> const& scs, size_t max_op_size) {
+constexpr void MirrorRandomRead_(
+    SeqCntr* sc, size_t idx, size_t cnt, bool& read,
+    core::lifecycle::StorageLifeState& buffer_life_state_a,
+    core::lifecycle::StorageLifeState& buffer_life_state_b,
+    core::meta::GetTypeWrapperType<
+        decltype(core::seq_cntr::GetElemType<SeqCntr>())>* buffer_a,
+    core::meta::GetTypeWrapperType<
+        decltype(core::seq_cntr::GetElemType<SeqCntr>())>* buffer_b,
+    size_t elem_stride_a, size_t elem_stride_b) {
     using Elem = core::meta::GetTypeWrapperType<
         decltype(core::seq_cntr::GetElemType<SeqCntr>())>;
 
+    if (buffer_life_state_b == core::lifecycle::StorageLifeState::Mem) {
+        (Read)(sc, idx, cnt,
+               core::lifecycle::ConstructingMemToObjView<Elem>{ buffer_b },
+               elem_stride_b);
+    } else {
+        (Read)(sc, idx, cnt, core::lifecycle::LeftObjView<Elem>{ buffer_b },
+               elem_stride_b);
+    }
+
+    buffer_life_state_b = core::lifecycle::StorageLifeState::Obj;
+
+    if (read) {
+        ZETA_Core_DebugUtils_Diag_PromiseAssert(
+            core::comparison_utils::BasicLinObjSeqLexCompare(
+                core::comparison::OpTags::Equal{}, buffer_a, buffer_b,
+                static_cast<ptrdiff_t>(elem_stride_a),
+                static_cast<ptrdiff_t>(elem_stride_b), cnt, cnt));
+    } else {
+        read = true;
+
+        switch (random::GenUniformRandomInt<int>(0, 2)) {
+        case 0:
+            if (buffer_life_state_a == core::lifecycle::StorageLifeState::Mem) {
+                core::utils::DisjointLinSeqTransfer(
+                    core::lifecycle::ConstructingMemToObjView<Elem>{ buffer_a },
+                    core::lifecycle::ConstLeftObjView<Elem>{ buffer_b },
+                    elem_stride_a, elem_stride_b, cnt);
+            } else {
+                core::utils::DisjointLinSeqTransfer(
+                    core::lifecycle::LeftObjView<Elem>{ buffer_a },
+                    core::lifecycle::ConstLeftObjView<Elem>{ buffer_b },
+                    elem_stride_a, elem_stride_b, cnt);
+            }
+
+            break;
+
+        case 1:
+            if (buffer_life_state_a == core::lifecycle::StorageLifeState::Mem) {
+                core::utils::DisjointLinSeqTransfer(
+                    core::lifecycle::ConstructingMemToObjView<Elem>{ buffer_a },
+                    core::lifecycle::RightObjView<Elem>{ buffer_b },
+                    elem_stride_a, elem_stride_b, cnt);
+            } else {
+                core::utils::DisjointLinSeqTransfer(
+                    core::lifecycle::LeftObjView<Elem>{ buffer_a },
+                    core::lifecycle::RightObjView<Elem>{ buffer_b },
+                    elem_stride_a, elem_stride_b, cnt);
+            }
+
+            break;
+
+        case 2:
+            if (buffer_life_state_a == core::lifecycle::StorageLifeState::Mem) {
+                core::utils::DisjointLinSeqTransfer(
+                    core::lifecycle::ConstructingMemToObjView<Elem>{ buffer_a },
+                    core::lifecycle::DestructingObjToMemView<Elem>{ buffer_b },
+                    elem_stride_a, elem_stride_b, cnt);
+            } else {
+                core::utils::DisjointLinSeqTransfer(
+                    core::lifecycle::LeftObjView<Elem>{ buffer_a },
+                    core::lifecycle::DestructingObjToMemView<Elem>{ buffer_b },
+                    elem_stride_a, elem_stride_b, cnt);
+            }
+
+            buffer_life_state_b = core::lifecycle::StorageLifeState::Mem;
+
+            break;
+
+        default: ZETA_Core_DebugUtils_Diag_Unreachable();
+        };
+
+        buffer_life_state_a = core::lifecycle::StorageLifeState::Obj;
+    }
+}
+
+template <typename... SeqCntrs>
+constexpr void MirrorRandomRead(size_t max_op_size, SeqCntrs*... scs) {
+    using Elem = core::meta::GetTypeWrapperType<decltype((
+        MirrorGetElemType<SeqCntrs...>)())>;
+
     constexpr size_t elem_size{ sizeof(Elem) };
 
-    size_t elem_cnt{ (MirrorGetElemCnt)(scs) };
+    size_t elem_cnt{ (MirrorGetElemCnt)(scs...) };
 
     size_t idx{ random::GenUniformRandomInt<size_t>(0, elem_cnt) };
     size_t cnt{ random::GenUniformRandomInt<size_t>(
@@ -805,89 +932,10 @@ void MirrorRandomRead(std::vector<SeqCntr*> const& scs, size_t max_op_size) {
 
     bool read{ false };
 
-    for (auto sc : scs) {
-        if (buffer_life_state_b == core::lifecycle::StorageLifeState::Mem) {
-            (Read)(sc, idx, cnt,
-                   core::lifecycle::ConstructingMemToObjView<Elem>{ buffer_b },
-                   elem_stride_b);
-        } else {
-            (Read)(sc, idx, cnt, core::lifecycle::LeftObjView<Elem>{ buffer_b },
-                   elem_stride_b);
-        }
-
-        buffer_life_state_b = core::lifecycle::StorageLifeState::Obj;
-
-        if (read) {
-            ZETA_Core_DebugUtils_Diag_PromiseAssert(
-                core::comparison_utils::BasicLinObjSeqLexCompare(
-                    core::comparison::OpTags::Equal{}, buffer_a, buffer_b,
-                    static_cast<ptrdiff_t>(elem_stride_a),
-                    static_cast<ptrdiff_t>(elem_stride_b), cnt, cnt));
-        } else {
-            read = true;
-
-            switch (random::GenUniformRandomInt<int>(0, 2)) {
-            case 0:
-                if (buffer_life_state_a ==
-                    core::lifecycle::StorageLifeState::Mem) {
-                    core::utils::DisjointLinSeqTransfer(
-                        core::lifecycle::ConstructingMemToObjView<Elem>{
-                            buffer_a },
-                        core::lifecycle::ConstLeftObjView<Elem>{ buffer_b },
-                        elem_stride_a, elem_stride_b, cnt);
-                } else {
-                    core::utils::DisjointLinSeqTransfer(
-                        core::lifecycle::LeftObjView<Elem>{ buffer_a },
-                        core::lifecycle::ConstLeftObjView<Elem>{ buffer_b },
-                        elem_stride_a, elem_stride_b, cnt);
-                }
-
-                break;
-
-            case 1:
-                if (buffer_life_state_a ==
-                    core::lifecycle::StorageLifeState::Mem) {
-                    core::utils::DisjointLinSeqTransfer(
-                        core::lifecycle::ConstructingMemToObjView<Elem>{
-                            buffer_a },
-                        core::lifecycle::RightObjView<Elem>{ buffer_b },
-                        elem_stride_a, elem_stride_b, cnt);
-                } else {
-                    core::utils::DisjointLinSeqTransfer(
-                        core::lifecycle::LeftObjView<Elem>{ buffer_a },
-                        core::lifecycle::RightObjView<Elem>{ buffer_b },
-                        elem_stride_a, elem_stride_b, cnt);
-                }
-
-                break;
-
-            case 2:
-                if (buffer_life_state_a ==
-                    core::lifecycle::StorageLifeState::Mem) {
-                    core::utils::DisjointLinSeqTransfer(
-                        core::lifecycle::ConstructingMemToObjView<Elem>{
-                            buffer_a },
-                        core::lifecycle::DestructingObjToMemView<Elem>{
-                            buffer_b },
-                        elem_stride_a, elem_stride_b, cnt);
-                } else {
-                    core::utils::DisjointLinSeqTransfer(
-                        core::lifecycle::LeftObjView<Elem>{ buffer_a },
-                        core::lifecycle::DestructingObjToMemView<Elem>{
-                            buffer_b },
-                        elem_stride_a, elem_stride_b, cnt);
-                }
-
-                buffer_life_state_b = core::lifecycle::StorageLifeState::Mem;
-
-                break;
-
-            default: ZETA_Core_DebugUtils_Diag_Unreachable();
-            };
-
-            buffer_life_state_a = core::lifecycle::StorageLifeState::Obj;
-        }
-    }
+    ((MirrorRandomRead_)(scs, idx, cnt, read, buffer_life_state_a,
+                         buffer_life_state_b, buffer_a, buffer_b, elem_stride_a,
+                         elem_stride_b),
+     ...);
 
     if (buffer_life_state_a == core::lifecycle::StorageLifeState::Obj) {
         core::lifecycle::InvokeLinSeqDestructor(buffer_a, elem_stride_a, cnt);
@@ -902,13 +950,34 @@ void MirrorRandomRead(std::vector<SeqCntr*> const& scs, size_t max_op_size) {
 }
 
 template <typename SeqCntr>
-void MirrorRandomWrite(std::vector<SeqCntr*> const& scs, size_t max_op_size) {
+constexpr void MirrorRandomWrite_(
+    SeqCntr* sc, size_t idx, size_t cnt,
+    core::meta::GetTypeWrapperType<
+        decltype(core::seq_cntr::GetElemType<SeqCntr>())>* buffer_a,
+    core::meta::GetTypeWrapperType<
+        decltype(core::seq_cntr::GetElemType<SeqCntr>())>* buffer_b,
+    size_t elem_stride) {
     using Elem = core::meta::GetTypeWrapperType<
         decltype(core::seq_cntr::GetElemType<SeqCntr>())>;
 
+    (Write)(sc, idx, cnt, core::lifecycle::ConstLeftObjView<Elem>{ buffer_a },
+            elem_stride);
+
+    ZETA_Core_DebugUtils_Diag_PromiseAssert(
+        core::comparison_utils::BasicLinObjSeqLexCompare(
+            core::comparison::OpTags::Equal{}, buffer_a, buffer_b,
+            static_cast<ptrdiff_t>(elem_stride),
+            static_cast<ptrdiff_t>(elem_stride), cnt, cnt));
+}
+
+template <typename... SeqCntrs>
+constexpr void MirrorRandomWrite(size_t max_op_size, SeqCntrs*... scs) {
+    using Elem = core::meta::GetTypeWrapperType<decltype((
+        MirrorGetElemType<SeqCntrs...>)())>;
+
     constexpr size_t elem_size{ sizeof(Elem) };
 
-    size_t elem_cnt{ (MirrorGetElemCnt)(scs) };
+    size_t elem_cnt{ (MirrorGetElemCnt)(scs...) };
 
     size_t idx{ random::GenUniformRandomInt<size_t>(0, elem_cnt) };
     size_t cnt{ random::GenUniformRandomInt<size_t>(
@@ -936,17 +1005,7 @@ void MirrorRandomWrite(std::vector<SeqCntr*> const& scs, size_t max_op_size) {
         core::lifecycle::ConstLeftObjView<Elem>{ buffer_a }, elem_stride,
         elem_stride, cnt);
 
-    for (auto& sc : scs) {
-        (Write)(sc, idx, cnt,
-                core::lifecycle::ConstLeftObjView<Elem>{ buffer_a },
-                elem_stride);
-
-        ZETA_Core_DebugUtils_Diag_PromiseAssert(
-            core::comparison_utils::BasicLinObjSeqLexCompare(
-                core::comparison::OpTags::Equal{}, buffer_a, buffer_b,
-                static_cast<ptrdiff_t>(elem_stride),
-                static_cast<ptrdiff_t>(elem_stride), cnt, cnt));
-    }
+    ((MirrorRandomWrite_)(scs, idx, cnt, buffer_a, buffer_b, elem_stride), ...);
 
     core::lifecycle::InvokeLinSeqDestructor(buffer_a, elem_stride, cnt);
     core::lifecycle::InvokeLinSeqDestructor(buffer_b, elem_stride, cnt);
@@ -956,13 +1015,34 @@ void MirrorRandomWrite(std::vector<SeqCntr*> const& scs, size_t max_op_size) {
 }
 
 template <typename SeqCntr>
-void MirrorRandomPushL(std::vector<SeqCntr*> const& scs, size_t max_op_size) {
+constexpr void MirrorRandomPushL_(
+    SeqCntr* sc, size_t cnt,
+    core::meta::GetTypeWrapperType<
+        decltype(core::seq_cntr::GetElemType<SeqCntr>())>* buffer_a,
+    core::meta::GetTypeWrapperType<
+        decltype(core::seq_cntr::GetElemType<SeqCntr>())>* buffer_b,
+    size_t elem_stride) {
     using Elem = core::meta::GetTypeWrapperType<
         decltype(core::seq_cntr::GetElemType<SeqCntr>())>;
 
+    (PushL)(sc, cnt, core::lifecycle::ConstLeftObjView<Elem>{ buffer_a },
+            elem_stride);
+
+    ZETA_Core_DebugUtils_Diag_PromiseAssert(
+        core::comparison_utils::BasicLinObjSeqLexCompare(
+            core::comparison::OpTags::Equal{}, buffer_a, buffer_b,
+            static_cast<ptrdiff_t>(elem_stride),
+            static_cast<ptrdiff_t>(elem_stride), cnt, cnt));
+}
+
+template <typename... SeqCntrs>
+constexpr void MirrorRandomPushL(size_t max_op_size, SeqCntrs*... scs) {
+    using Elem = core::meta::GetTypeWrapperType<decltype((
+        MirrorGetElemType<SeqCntrs...>)())>;
+
     constexpr size_t elem_size{ sizeof(Elem) };
 
-    size_t elem_cnt{ (MirrorGetElemCnt)(scs) };
+    size_t elem_cnt{ (MirrorGetElemCnt)(scs...) };
 
     size_t elem_stride{ (GetRandomStride<Elem>)(elem_size) };
 
@@ -987,16 +1067,7 @@ void MirrorRandomPushL(std::vector<SeqCntr*> const& scs, size_t max_op_size) {
         core::lifecycle::ConstLeftObjView<Elem>{ buffer_a }, elem_stride,
         elem_stride, cnt);
 
-    for (auto& sc : scs) {
-        (PushL)(sc, cnt, core::lifecycle::ConstLeftObjView<Elem>{ buffer_a },
-                elem_stride);
-
-        ZETA_Core_DebugUtils_Diag_PromiseAssert(
-            core::comparison_utils::BasicLinObjSeqLexCompare(
-                core::comparison::OpTags::Equal{}, buffer_a, buffer_b,
-                static_cast<ptrdiff_t>(elem_stride),
-                static_cast<ptrdiff_t>(elem_stride), cnt, cnt));
-    }
+    ((MirrorRandomPushL_)(scs, cnt, buffer_a, buffer_b, elem_stride), ...);
 
     core::lifecycle::InvokeLinSeqDestructor(buffer_a, elem_stride, cnt);
     core::lifecycle::InvokeLinSeqDestructor(buffer_b, elem_stride, cnt);
@@ -1006,13 +1077,34 @@ void MirrorRandomPushL(std::vector<SeqCntr*> const& scs, size_t max_op_size) {
 }
 
 template <typename SeqCntr>
-void MirrorRandomPushR(std::vector<SeqCntr*> const& scs, size_t max_op_size) {
+constexpr void MirrorRandomPushR_(
+    SeqCntr* sc, size_t cnt,
+    core::meta::GetTypeWrapperType<
+        decltype(core::seq_cntr::GetElemType<SeqCntr>())>* buffer_a,
+    core::meta::GetTypeWrapperType<
+        decltype(core::seq_cntr::GetElemType<SeqCntr>())>* buffer_b,
+    size_t elem_stride) {
     using Elem = core::meta::GetTypeWrapperType<
         decltype(core::seq_cntr::GetElemType<SeqCntr>())>;
 
+    (PushR)(sc, cnt, core::lifecycle::ConstLeftObjView<Elem>{ buffer_a },
+            elem_stride);
+
+    ZETA_Core_DebugUtils_Diag_PromiseAssert(
+        core::comparison_utils::BasicLinObjSeqLexCompare(
+            core::comparison::OpTags::Equal{}, buffer_a, buffer_b,
+            static_cast<ptrdiff_t>(elem_stride),
+            static_cast<ptrdiff_t>(elem_stride), cnt, cnt));
+}
+
+template <typename... SeqCntrs>
+constexpr void MirrorRandomPushR(size_t max_op_size, SeqCntrs*... scs) {
+    using Elem = core::meta::GetTypeWrapperType<decltype((
+        MirrorGetElemType<SeqCntrs...>)())>;
+
     constexpr size_t elem_size{ sizeof(Elem) };
 
-    size_t elem_cnt{ (MirrorGetElemCnt)(scs) };
+    size_t elem_cnt{ (MirrorGetElemCnt)(scs...) };
 
     size_t cnt{ random::GenUniformRandomInt<size_t>(0, max_op_size) };
 
@@ -1037,16 +1129,7 @@ void MirrorRandomPushR(std::vector<SeqCntr*> const& scs, size_t max_op_size) {
         core::lifecycle::ConstLeftObjView<Elem>{ buffer_a }, elem_stride,
         elem_stride, cnt);
 
-    for (auto& sc : scs) {
-        (PushR)(sc, cnt, core::lifecycle::ConstLeftObjView<Elem>{ buffer_a },
-                elem_stride);
-
-        ZETA_Core_DebugUtils_Diag_PromiseAssert(
-            core::comparison_utils::BasicLinObjSeqLexCompare(
-                core::comparison::OpTags::Equal{}, buffer_a, buffer_b,
-                static_cast<ptrdiff_t>(elem_stride),
-                static_cast<ptrdiff_t>(elem_stride), cnt, cnt));
-    }
+    ((MirrorRandomPushR_)(scs, cnt, buffer_a, buffer_b, elem_stride), ...);
 
     core::lifecycle::InvokeLinSeqDestructor(buffer_a, elem_stride, cnt);
     core::lifecycle::InvokeLinSeqDestructor(buffer_b, elem_stride, cnt);
@@ -1056,13 +1139,78 @@ void MirrorRandomPushR(std::vector<SeqCntr*> const& scs, size_t max_op_size) {
 }
 
 template <typename SeqCntr>
-void MirrorRandomPopL(std::vector<SeqCntr*> const& scs, size_t max_op_size) {
+constexpr void MirrorRandomPopL_(
+    size_t& sc_i, SeqCntr* sc, size_t cnt,
+    core::lifecycle::StorageLifeState& buffer_life_state_a,
+    core::meta::GetTypeWrapperType<
+        decltype(core::seq_cntr::GetElemType<SeqCntr>())>* buffer_a,
+    size_t elem_stride_a,
+    core::lifecycle::StorageLifeState& buffer_life_state_b,
+    core::meta::GetTypeWrapperType<
+        decltype(core::seq_cntr::GetElemType<SeqCntr>())>* buffer_b,
+    size_t elem_stride_b) {
     using Elem = core::meta::GetTypeWrapperType<
         decltype(core::seq_cntr::GetElemType<SeqCntr>())>;
 
+    switch (sc_i == 0 ? buffer_life_state_a : buffer_life_state_b) {
+    case core::lifecycle::StorageLifeState::Mem: {
+        Elem* cur_buffer{ sc_i == 0 ? buffer_a : buffer_b };
+        size_t cur_elem_stride{ sc_i == 0 ? elem_stride_a : elem_stride_b };
+
+        if (cur_buffer == nullptr) {
+            (PopL)(sc, cnt, core::lifecycle::NullView<Elem>{}, cur_elem_stride);
+        } else {
+            (PopL)(
+                sc, cnt,
+                core::lifecycle::ConstructingMemToObjView<Elem>{ cur_buffer },
+                cur_elem_stride);
+        }
+
+        break;
+    }
+
+    case core::lifecycle::StorageLifeState::Obj: {
+        Elem* cur_buffer{ sc_i == 0 ? buffer_a : buffer_b };
+        size_t cur_elem_stride{ sc_i == 0 ? elem_stride_a : elem_stride_b };
+
+        if (cur_buffer == nullptr) {
+            (PopL)(sc, cnt, core::lifecycle::NullView<Elem>{}, cur_elem_stride);
+        } else {
+            (PopL)(sc, cnt, core::lifecycle::LeftObjView<Elem>{ cur_buffer },
+                   cur_elem_stride);
+        }
+
+        break;
+    }
+
+    default: ZETA_Core_DebugUtils_Diag_Unreachable();
+    }
+
+    if (sc_i == 0) {
+        buffer_life_state_a = core::lifecycle::StorageLifeState::Obj;
+    } else {
+        buffer_life_state_b = core::lifecycle::StorageLifeState::Obj;
+    }
+
+    if (buffer_a != nullptr && buffer_b != nullptr && 0 < sc_i) {
+        ZETA_Core_DebugUtils_Diag_PromiseAssert(
+            core::comparison_utils::BasicLinObjSeqLexCompare(
+                core::comparison::OpTags::Equal{}, buffer_a, buffer_b,
+                static_cast<ptrdiff_t>(elem_stride_a),
+                static_cast<ptrdiff_t>(elem_stride_b), cnt, cnt));
+    }
+
+    ++sc_i;
+}
+
+template <typename... SeqCntrs>
+constexpr void MirrorRandomPopL(size_t max_op_size, SeqCntrs*... scs) {
+    using Elem = core::meta::GetTypeWrapperType<decltype((
+        MirrorGetElemType<SeqCntrs...>)())>;
+
     constexpr size_t elem_size{ sizeof(Elem) };
 
-    size_t elem_cnt{ (MirrorGetElemCnt)(scs) };
+    size_t elem_cnt{ (MirrorGetElemCnt)(scs...) };
 
     size_t cnt{ random::GenUniformRandomInt<size_t>(
         0, std::min(max_op_size, elem_cnt)) };
@@ -1111,39 +1259,12 @@ void MirrorRandomPopL(std::vector<SeqCntr*> const& scs, size_t max_op_size) {
         core::lifecycle::InvokeLinSeqConstructor(buffer_b, elem_stride_b, cnt);
     }
 
-    for (size_t i{ 0 }; i < scs.size(); ++i) {
-        switch (i == 0 ? buffer_life_state_a : buffer_life_state_b) {
-        case core::lifecycle::StorageLifeState::Mem:
-            (PopL)(scs[i], cnt,
-                   core::lifecycle::ConstructingMemToObjView<Elem>{
-                       i == 0 ? buffer_a : buffer_b },
-                   i == 0 ? elem_stride_a : elem_stride_b);
-            break;
+    size_t sc_i{ 0 };
 
-        case core::lifecycle::StorageLifeState::Obj:
-            (PopL)(scs[i], cnt,
-                   core::lifecycle::LeftObjView<Elem>{ i == 0 ? buffer_a
-                                                              : buffer_b },
-                   i == 0 ? elem_stride_a : elem_stride_b);
-            break;
-
-        default: ZETA_Core_DebugUtils_Diag_Unreachable();
-        }
-
-        if (i == 0) {
-            buffer_life_state_a = core::lifecycle::StorageLifeState::Obj;
-        } else {
-            buffer_life_state_b = core::lifecycle::StorageLifeState::Obj;
-        }
-
-        if (read && 0 < i) {
-            ZETA_Core_DebugUtils_Diag_PromiseAssert(
-                core::comparison_utils::BasicLinObjSeqLexCompare(
-                    core::comparison::OpTags::Equal{}, buffer_a, buffer_b,
-                    static_cast<ptrdiff_t>(elem_stride_a),
-                    static_cast<ptrdiff_t>(elem_stride_b), cnt, cnt));
-        }
-    }
+    ((MirrorRandomPopL_)(sc_i, scs, cnt, buffer_life_state_a, buffer_a,
+                         elem_stride_a, buffer_life_state_b, buffer_b,
+                         elem_stride_b),
+     ...);
 
     if (read && buffer_life_state_a == core::lifecycle::StorageLifeState::Obj) {
         core::lifecycle::InvokeLinSeqDestructor(buffer_a, elem_stride_a, cnt);
@@ -1158,13 +1279,77 @@ void MirrorRandomPopL(std::vector<SeqCntr*> const& scs, size_t max_op_size) {
 }
 
 template <typename SeqCntr>
-void MirrorRandomPopR(std::vector<SeqCntr*> const& scs, size_t max_op_size) {
+constexpr void MirrorRandomPopR_(
+    size_t& sc_i, SeqCntr* sc, size_t cnt,
+    core::lifecycle::StorageLifeState& buffer_life_state_a,
+    core::meta::GetTypeWrapperType<
+        decltype(core::seq_cntr::GetElemType<SeqCntr>())>* buffer_a,
+    size_t elem_stride_a,
+    core::lifecycle::StorageLifeState& buffer_life_state_b,
+    core::meta::GetTypeWrapperType<
+        decltype(core::seq_cntr::GetElemType<SeqCntr>())>* buffer_b,
+    size_t elem_stride_b) {
     using Elem = core::meta::GetTypeWrapperType<
         decltype(core::seq_cntr::GetElemType<SeqCntr>())>;
 
+    switch (sc_i == 0 ? buffer_life_state_a : buffer_life_state_b) {
+    case core::lifecycle::StorageLifeState::Mem: {
+        Elem* cur_buffer{ sc_i == 0 ? buffer_a : buffer_b };
+        size_t cur_elem_stride{ sc_i == 0 ? elem_stride_a : elem_stride_b };
+
+        if (cur_buffer == nullptr) {
+            (PopR)(sc, cnt, core::lifecycle::NullView<Elem>{}, cur_elem_stride);
+        } else {
+            (PopR)(
+                sc, cnt,
+                core::lifecycle::ConstructingMemToObjView<Elem>{ cur_buffer },
+                cur_elem_stride);
+        }
+
+        break;
+    }
+
+    case core::lifecycle::StorageLifeState::Obj: {
+        Elem* cur_buffer{ sc_i == 0 ? buffer_a : buffer_b };
+        size_t cur_elem_stride{ sc_i == 0 ? elem_stride_a : elem_stride_b };
+
+        if (cur_buffer == nullptr) {
+            (PopR)(sc, cnt, core::lifecycle::NullView<Elem>{}, cur_elem_stride);
+        } else {
+            (PopR)(sc, cnt, core::lifecycle::LeftObjView<Elem>{ cur_buffer },
+                   cur_elem_stride);
+        }
+        break;
+    }
+
+    default: ZETA_Core_DebugUtils_Diag_Unreachable();
+    }
+
+    if (sc_i == 0) {
+        buffer_life_state_a = core::lifecycle::StorageLifeState::Obj;
+    } else {
+        buffer_life_state_b = core::lifecycle::StorageLifeState::Obj;
+    }
+
+    if (buffer_a != nullptr && buffer_b != nullptr && 0 < sc_i) {
+        ZETA_Core_DebugUtils_Diag_PromiseAssert(
+            core::comparison_utils::BasicLinObjSeqLexCompare(
+                core::comparison::OpTags::Equal{}, buffer_a, buffer_b,
+                static_cast<ptrdiff_t>(elem_stride_a),
+                static_cast<ptrdiff_t>(elem_stride_b), cnt, cnt));
+    }
+
+    ++sc_i;
+}
+
+template <typename... SeqCntrs>
+constexpr void MirrorRandomPopR(size_t max_op_size, SeqCntrs*... scs) {
+    using Elem = core::meta::GetTypeWrapperType<decltype((
+        MirrorGetElemType<SeqCntrs...>)())>;
+
     constexpr size_t elem_size{ sizeof(Elem) };
 
-    size_t elem_cnt{ (MirrorGetElemCnt)(scs) };
+    size_t elem_cnt{ (MirrorGetElemCnt)(scs...) };
 
     size_t cnt{ random::GenUniformRandomInt<size_t>(
         0, std::min(max_op_size, elem_cnt)) };
@@ -1205,86 +1390,70 @@ void MirrorRandomPopR(std::vector<SeqCntr*> const& scs, size_t max_op_size) {
     default: ZETA_Core_DebugUtils_Diag_Unreachable();
     }
 
-    if (read && buffer_life_state_a == core::lifecycle::StorageLifeState::Obj) {
+    if (buffer_a != nullptr &&
+        buffer_life_state_a == core::lifecycle::StorageLifeState::Obj) {
         core::lifecycle::InvokeLinSeqConstructor(buffer_a, elem_stride_a, cnt);
     }
 
-    if (read && buffer_life_state_b == core::lifecycle::StorageLifeState::Obj) {
+    if (buffer_b != nullptr &&
+        buffer_life_state_b == core::lifecycle::StorageLifeState::Obj) {
         core::lifecycle::InvokeLinSeqConstructor(buffer_b, elem_stride_b, cnt);
     }
 
-    for (size_t i{ 0 }; i < scs.size(); ++i) {
-        switch (i == 0 ? buffer_life_state_a : buffer_life_state_b) {
-        case core::lifecycle::StorageLifeState::Mem: {
-            Elem* cur_buffer{ i == 0 ? buffer_a : buffer_b };
-            size_t cur_elem_stride{ i == 0 ? elem_stride_a : elem_stride_b };
+    size_t sc_i{ 0 };
 
-            if (cur_buffer == nullptr) {
-                (PopR)(scs[i], cnt, core::lifecycle::NullView<Elem>{},
-                       cur_elem_stride);
-            } else {
-                (PopR)(scs[i], cnt,
-                       core::lifecycle::ConstructingMemToObjView<Elem>{
-                           cur_buffer },
-                       cur_elem_stride);
-            }
+    ((MirrorRandomPopR_)(sc_i, scs, cnt, buffer_life_state_a, buffer_a,
+                         elem_stride_a, buffer_life_state_b, buffer_b,
+                         elem_stride_b),
+     ...);
 
-            break;
-        }
-
-        case core::lifecycle::StorageLifeState::Obj: {
-            Elem* cur_buffer{ i == 0 ? buffer_a : buffer_b };
-            size_t cur_elem_stride{ i == 0 ? elem_stride_a : elem_stride_b };
-
-            if (cur_buffer == nullptr) {
-                (PopR)(scs[i], cnt, core::lifecycle::NullView<Elem>{},
-                       cur_elem_stride);
-            } else {
-                (PopR)(scs[i], cnt,
-                       core::lifecycle::LeftObjView<Elem>{ cur_buffer },
-                       cur_elem_stride);
-            }
-            break;
-        }
-
-        default: ZETA_Core_DebugUtils_Diag_Unreachable();
-        }
-
-        if (i == 0) {
-            buffer_life_state_a = core::lifecycle::StorageLifeState::Obj;
-        } else {
-            buffer_life_state_b = core::lifecycle::StorageLifeState::Obj;
-        }
-
-        if (read && 0 < i) {
-            ZETA_Core_DebugUtils_Diag_PromiseAssert(
-                core::comparison_utils::BasicLinObjSeqLexCompare(
-                    core::comparison::OpTags::Equal{}, buffer_a, buffer_b,
-                    static_cast<ptrdiff_t>(elem_stride_a),
-                    static_cast<ptrdiff_t>(elem_stride_b), cnt, cnt));
-        }
-    }
-
-    if (read && buffer_life_state_a == core::lifecycle::StorageLifeState::Obj) {
+    if (buffer_a != nullptr &&
+        buffer_life_state_a == core::lifecycle::StorageLifeState::Obj) {
         core::lifecycle::InvokeLinSeqDestructor(buffer_a, elem_stride_a, cnt);
+        core::debug_utils::memory::Free(buffer_a);
     }
 
-    if (read && buffer_life_state_b == core::lifecycle::StorageLifeState::Obj) {
+    if (buffer_b != nullptr &&
+        buffer_life_state_b == core::lifecycle::StorageLifeState::Obj) {
         core::lifecycle::InvokeLinSeqDestructor(buffer_b, elem_stride_b, cnt);
+        core::debug_utils::memory::Free(buffer_b);
     }
-
-    if (buffer_a != nullptr) { core::debug_utils::memory::Free(buffer_a); }
-    if (buffer_b != nullptr) { core::debug_utils::memory::Free(buffer_b); }
 }
 
 template <typename SeqCntr>
-void MirrorRandomInsert(std::vector<SeqCntr*> const& scs, size_t max_op_size) {
+constexpr void MirrorRandomInsert_(
+    SeqCntr* sc, size_t idx, size_t cnt,
+    core::meta::GetTypeWrapperType<
+        decltype(core::seq_cntr::GetElemType<SeqCntr>())>* buffer_a,
+    core::meta::GetTypeWrapperType<
+        decltype(core::seq_cntr::GetElemType<SeqCntr>())>* buffer_b,
+    size_t elem_stride) {
     using Elem = core::meta::GetTypeWrapperType<
         decltype(core::seq_cntr::GetElemType<SeqCntr>())>;
 
+    (Insert)(sc, idx, cnt,
+             core::lin_seq_endpoint::provider::Provider<
+                 core::lifecycle::ConstLeftObjView<Elem>>{
+                 .data{ buffer_b },
+                 .elem_stride{ static_cast<ptrdiff_t>(elem_stride) },
+                 .elem_cnt{ core::seq_cntr::max_max_elem_cnt },
+             });
+
+    ZETA_Core_DebugUtils_Diag_PromiseAssert(
+        core::comparison_utils::BasicLinObjSeqLexCompare(
+            core::comparison::OpTags::Equal{}, buffer_a, buffer_b,
+            static_cast<ptrdiff_t>(elem_stride),
+            static_cast<ptrdiff_t>(elem_stride), cnt, cnt));
+}
+
+template <typename... SeqCntrs>
+constexpr void MirrorRandomInsert(size_t max_op_size, SeqCntrs*... scs) {
+    using Elem = core::meta::GetTypeWrapperType<decltype((
+        MirrorGetElemType<SeqCntrs...>)())>;
+
     constexpr size_t elem_size{ sizeof(Elem) };
 
-    size_t elem_cnt{ (MirrorGetElemCnt)(scs) };
+    size_t elem_cnt{ (MirrorGetElemCnt)(scs...) };
 
     size_t idx{ random::GenUniformRandomInt<size_t>(0, elem_cnt) };
     size_t cnt{ random::GenUniformRandomInt<size_t>(0, max_op_size) };
@@ -1311,21 +1480,8 @@ void MirrorRandomInsert(std::vector<SeqCntr*> const& scs, size_t max_op_size) {
         core::lifecycle::ConstLeftObjView<Elem>{ buffer_a }, elem_stride,
         elem_stride, cnt);
 
-    for (auto& sc : scs) {
-        (Insert)(sc, idx, cnt,
-                 core::lin_seq_endpoint::provider::Provider<
-                     core::lifecycle::ConstLeftObjView<Elem>>{
-                     .data{ buffer_b },
-                     .elem_stride{ static_cast<ptrdiff_t>(elem_stride) },
-                     .elem_cnt{ core::seq_cntr::max_max_elem_cnt },
-                 });
-
-        ZETA_Core_DebugUtils_Diag_PromiseAssert(
-            core::comparison_utils::BasicLinObjSeqLexCompare(
-                core::comparison::OpTags::Equal{}, buffer_a, buffer_b,
-                static_cast<ptrdiff_t>(elem_stride),
-                static_cast<ptrdiff_t>(elem_stride), cnt, cnt));
-    }
+    ((MirrorRandomInsert_)(scs, idx, cnt, buffer_a, buffer_b, elem_stride),
+     ...);
 
     core::lifecycle::InvokeLinSeqDestructor(buffer_a, elem_stride, cnt);
     core::lifecycle::InvokeLinSeqDestructor(buffer_b, elem_stride, cnt);
@@ -1335,103 +1491,126 @@ void MirrorRandomInsert(std::vector<SeqCntr*> const& scs, size_t max_op_size) {
 }
 
 template <typename SeqCntr>
-void MirrorRandomErase(std::vector<SeqCntr*> const& scs, size_t max_op_size) {
+constexpr void MirrorRandomErase_(
+    size_t& sc_i, SeqCntr* sc, size_t idx, size_t cnt, bool read,
+    core::lifecycle::StorageLifeState& buffer_life_state_a,
+    core::lifecycle::StorageLifeState& buffer_life_state_b,
+    core::meta::GetTypeWrapperType<
+        decltype(core::seq_cntr::GetElemType<SeqCntr>())>* buffer_a,
+    core::meta::GetTypeWrapperType<
+        decltype(core::seq_cntr::GetElemType<SeqCntr>())>* buffer_b,
+    size_t elem_stride_a, size_t elem_stride_b
+
+) {
     using Elem = core::meta::GetTypeWrapperType<
         decltype(core::seq_cntr::GetElemType<SeqCntr>())>;
 
-    constexpr size_t elem_size{ sizeof(Elem) };
+    {
+        core::lifecycle::StorageLifeState cur_buffer_life_state{
+            sc_i == 0 ? buffer_life_state_a : buffer_life_state_b
+        };
 
-    size_t elem_cnt{ MirrorGetElemCnt(scs) };
+        Elem* cur_buffer{ sc_i == 0 ? buffer_a : buffer_b };
 
-    size_t idx{ random::GenUniformRandomInt<size_t>(0, elem_cnt) };
-    size_t cnt{ random::GenUniformRandomInt<size_t>(
-        0, std::min(max_op_size, elem_cnt)) };
+        size_t cur_elem_stride{ sc_i == 0 ? elem_stride_a : elem_stride_b };
 
-    bool read{ random::GenUniformRandomInt<int>(0, 1) == 0 };
-
-    size_t elem_stride_a{ (GetRandomStride<Elem>)(elem_size) };
-    size_t elem_stride_b{ (GetRandomStride<Elem>)(elem_size) };
-
-    Elem* buffer_a{ !read || cnt == 0
-                        ? nullptr
-                        : core::debug_utils::memory::Malloc<Elem>(
-                              elem_stride_a * (cnt - 1) + elem_size) };
-
-    Elem* buffer_b{ !read || cnt == 0
-                        ? nullptr
-                        : core::debug_utils::memory::Malloc<Elem>(
-                              elem_stride_b * (cnt - 1) + elem_size) };
-
-    core::lifecycle::StorageLifeState buffer_life_state_a;
-    core::lifecycle::StorageLifeState buffer_life_state_b;
-
-    switch (random::GenUniformRandomInt<int>(0, 1)) {
-    case 0: buffer_life_state_a = core::lifecycle::StorageLifeState::Mem; break;
-    case 1: buffer_life_state_a = core::lifecycle::StorageLifeState::Obj; break;
-    default: ZETA_Core_DebugUtils_Diag_Unreachable();
-    }
-
-    switch (random::GenUniformRandomInt<int>(0, 1)) {
-    case 0: buffer_life_state_b = core::lifecycle::StorageLifeState::Mem; break;
-    case 1: buffer_life_state_b = core::lifecycle::StorageLifeState::Obj; break;
-    default: ZETA_Core_DebugUtils_Diag_Unreachable();
-    }
-
-    if (read && buffer_life_state_a == core::lifecycle::StorageLifeState::Obj) {
-        core::lifecycle::InvokeLinSeqConstructor(buffer_a, elem_stride_a, cnt);
-    }
-
-    if (read && buffer_life_state_b == core::lifecycle::StorageLifeState::Obj) {
-        core::lifecycle::InvokeLinSeqConstructor(buffer_b, elem_stride_b, cnt);
-    }
-
-    for (size_t i{ 0 }; i < scs.size(); ++i) {
-        {
-            core::lifecycle::StorageLifeState cur_buffer_life_state{
-                i == 0 ? buffer_life_state_a : buffer_life_state_b
-            };
-
-            Elem* cur_buffer{ i == 0 ? buffer_a : buffer_b };
-
-            size_t cur_elem_stride{ i == 0 ? elem_stride_a : elem_stride_b };
-
-            if (cur_buffer == nullptr) {
-                (Erase)(scs[i], idx, cnt, core::lifecycle::NullView<Elem>{},
+        if (cur_buffer == nullptr) {
+            (Erase)(sc, idx, cnt, core::lifecycle::NullView<Elem>{},
+                    cur_elem_stride);
+        } else {
+            switch (cur_buffer_life_state) {
+            case core::lifecycle::StorageLifeState::Mem:
+                (Erase)(sc, idx, cnt,
+                        core::lifecycle::ConstructingMemToObjView<Elem>{
+                            cur_buffer },
                         cur_elem_stride);
-            } else {
-                switch (cur_buffer_life_state) {
-                case core::lifecycle::StorageLifeState::Mem:
-                    (Erase)(scs[i], idx, cnt,
-                            core::lifecycle::ConstructingMemToObjView<Elem>{
-                                cur_buffer },
-                            cur_elem_stride);
-                    break;
+                break;
 
-                case core::lifecycle::StorageLifeState::Obj:
-                    (Erase)(scs[i], idx, cnt,
-                            core::lifecycle::LeftObjView<Elem>{ cur_buffer },
-                            cur_elem_stride);
-                    break;
+            case core::lifecycle::StorageLifeState::Obj:
+                (Erase)(sc, idx, cnt,
+                        core::lifecycle::LeftObjView<Elem>{ cur_buffer },
+                        cur_elem_stride);
+                break;
 
-                default: ZETA_Core_DebugUtils_Diag_Unreachable();
-                }
+            default: ZETA_Core_DebugUtils_Diag_Unreachable();
             }
         }
-
-        if (i == 0) {
-            buffer_life_state_a = core::lifecycle::StorageLifeState::Obj;
-        } else {
-            buffer_life_state_b = core::lifecycle::StorageLifeState::Obj;
-        }
-
-        if (read && 0 < i) {
-            ZETA_Core_DebugUtils_Diag_PromiseAssert(
-                core::comparison_utils::BasicLinObjSeqLexCompare(
-                    core::comparison::OpTags::Equal{}, buffer_a, buffer_b,
-                    static_cast<ptrdiff_t>(elem_stride_a),
-                    static_cast<ptrdiff_t>(elem_stride_b), cnt, cnt));
-        }
     }
+
+    if (sc_i == 0) {
+        buffer_life_state_a = core::lifecycle::StorageLifeState::Obj;
+    } else {
+        buffer_life_state_b = core::lifecycle::StorageLifeState::Obj;
+    }
+
+    if (read && 0 < sc_i) {
+        ZETA_Core_DebugUtils_Diag_PromiseAssert(
+            core::comparison_utils::BasicLinObjSeqLexCompare(
+                core::comparison::OpTags::Equal{}, buffer_a, buffer_b,
+                static_cast<ptrdiff_t>(elem_stride_a),
+                static_cast<ptrdiff_t>(elem_stride_b), cnt, cnt));
+    }
+
+    ++sc_i;
+}
+
+template <typename... SeqCntrs>
+constexpr void MirrorRandomErase(size_t max_op_size, SeqCntrs*... scs) {
+    using Elem = core::meta::GetTypeWrapperType<decltype((
+        MirrorGetElemType<SeqCntrs...>)())>;
+
+    constexpr size_t elem_size{ sizeof(Elem) };
+
+    size_t elem_cnt{ (MirrorGetElemCnt)(scs...) };
+
+    size_t idx{ random::GenUniformRandomInt<size_t>(0, elem_cnt) };
+    size_t cnt{ random::GenUniformRandomInt<size_t>(
+        0, std::min(max_op_size, elem_cnt)) };
+
+    bool read{ random::GenUniformRandomInt<int>(0, 1) == 0 };
+
+    size_t elem_stride_a{ (GetRandomStride<Elem>)(elem_size) };
+    size_t elem_stride_b{ (GetRandomStride<Elem>)(elem_size) };
+
+    Elem* buffer_a{ !read || cnt == 0
+                        ? nullptr
+                        : core::debug_utils::memory::Malloc<Elem>(
+                              elem_stride_a * (cnt - 1) + elem_size) };
+
+    Elem* buffer_b{ !read || cnt == 0
+                        ? nullptr
+                        : core::debug_utils::memory::Malloc<Elem>(
+                              elem_stride_b * (cnt - 1) + elem_size) };
+
+    core::lifecycle::StorageLifeState buffer_life_state_a;
+    core::lifecycle::StorageLifeState buffer_life_state_b;
+
+    switch (random::GenUniformRandomInt<int>(0, 1)) {
+    case 0: buffer_life_state_a = core::lifecycle::StorageLifeState::Mem; break;
+    case 1: buffer_life_state_a = core::lifecycle::StorageLifeState::Obj; break;
+    default: ZETA_Core_DebugUtils_Diag_Unreachable();
+    }
+
+    switch (random::GenUniformRandomInt<int>(0, 1)) {
+    case 0: buffer_life_state_b = core::lifecycle::StorageLifeState::Mem; break;
+    case 1: buffer_life_state_b = core::lifecycle::StorageLifeState::Obj; break;
+    default: ZETA_Core_DebugUtils_Diag_Unreachable();
+    }
+
+    if (read && buffer_life_state_a == core::lifecycle::StorageLifeState::Obj) {
+        core::lifecycle::InvokeLinSeqConstructor(buffer_a, elem_stride_a, cnt);
+    }
+
+    if (read && buffer_life_state_b == core::lifecycle::StorageLifeState::Obj) {
+        core::lifecycle::InvokeLinSeqConstructor(buffer_b, elem_stride_b, cnt);
+    }
+
+    size_t sc_i{ 0 };
+
+    ((MirrorRandomErase_)(sc_i, scs, idx, cnt, read, buffer_life_state_a,
+                          buffer_life_state_b, buffer_a, buffer_b,
+                          elem_stride_a, elem_stride_b),
+     ...);
 
     if (read && buffer_life_state_a == core::lifecycle::StorageLifeState::Obj) {
         core::lifecycle::InvokeLinSeqDestructor(buffer_a, elem_stride_a, cnt);
@@ -1446,9 +1625,33 @@ void MirrorRandomErase(std::vector<SeqCntr*> const& scs, size_t max_op_size) {
 }
 
 template <typename SeqCntr>
-void MirrorRandomInit(std::vector<SeqCntr*> const& scs, size_t elem_cnt) {
+constexpr void MirrorRandomInit_(
+    SeqCntr* sc, size_t elem_cnt,
+    core::meta::GetTypeWrapperType<
+        decltype(core::seq_cntr::GetElemType<SeqCntr>())>* buffer_a,
+    core::meta::GetTypeWrapperType<
+        decltype(core::seq_cntr::GetElemType<SeqCntr>())>* buffer_b,
+    size_t elem_stride) {
     using Elem = core::meta::GetTypeWrapperType<
         decltype(core::seq_cntr::GetElemType<SeqCntr>())>;
+
+    (Erase)(sc, 0, core::seq_cntr::GetElemCnt(*sc),
+            core::lifecycle::NullView<Elem>{}, 0);
+
+    (PushR)(sc, elem_cnt, core::lifecycle::ConstLeftObjView<Elem>{ buffer_b },
+            elem_stride);
+
+    ZETA_Core_DebugUtils_Diag_PromiseAssert(
+        core::comparison_utils::BasicLinObjSeqLexCompare(
+            core::comparison::OpTags::Equal{}, buffer_a, buffer_b,
+            static_cast<ptrdiff_t>(elem_stride),
+            static_cast<ptrdiff_t>(elem_stride), elem_cnt, elem_cnt));
+}
+
+template <typename... SeqCntrs>
+constexpr void MirrorRandomInit(size_t elem_cnt, SeqCntrs*... scs) {
+    using Elem = core::meta::GetTypeWrapperType<decltype((
+        MirrorGetElemType<SeqCntrs...>)())>;
 
     constexpr size_t elem_size{ sizeof(Elem) };
 
@@ -1477,19 +1680,7 @@ void MirrorRandomInit(std::vector<SeqCntr*> const& scs, size_t elem_cnt) {
 
     ZETA_Core_DebugUtils_Logging_ImmLogCurPos();
 
-    for (auto& sc : scs) {
-        (Erase)(sc, 0, core::seq_cntr::GetElemCnt(*sc),
-                core::lifecycle::NullView<Elem>{}, 0);
-
-        (PushR)(sc, elem_cnt,
-                core::lifecycle::ConstLeftObjView<Elem>{ buffer_b }, stride);
-
-        ZETA_Core_DebugUtils_Diag_PromiseAssert(
-            core::comparison_utils::BasicLinObjSeqLexCompare(
-                core::comparison::OpTags::Equal{}, buffer_a, buffer_b,
-                static_cast<ptrdiff_t>(stride), static_cast<ptrdiff_t>(stride),
-                elem_cnt, elem_cnt));
-    }
+    ((MirrorRandomInit_)(scs, elem_cnt, buffer_a, buffer_b, stride), ...);
 
     ZETA_Core_DebugUtils_Logging_ImmLogCurPos();
 
@@ -1501,7 +1692,7 @@ void MirrorRandomInit(std::vector<SeqCntr*> const& scs, size_t elem_cnt) {
 }
 
 template <typename SeqCntrA, typename SeqCntrB>
-void MirrorCompare2_(SeqCntrA* sc_a, SeqCntrB* sc_b) {
+constexpr void MirrorCompare2_(SeqCntrA* sc_a, SeqCntrB* sc_b) {
     using ElemA = core::meta::GetTypeWrapperType<
         decltype(core::seq_cntr::GetElemType<SeqCntrA>())>;
 
@@ -1511,7 +1702,7 @@ void MirrorCompare2_(SeqCntrA* sc_a, SeqCntrB* sc_b) {
     constexpr size_t elem_size_a{ sizeof(ElemA) };
     constexpr size_t elem_size_b{ sizeof(ElemB) };
 
-    size_t elem_cnt{ (MirrorGetElemCnt)(std::vector<SeqCntrA*>{ sc_a }) };
+    size_t elem_cnt{ (MirrorGetElemCnt)(sc_a, sc_b) };
 
     core::seq_cntr::CursorLimit cursor_a;
     core::seq_cntr::CursorLimit cursor_b;
@@ -1606,17 +1797,20 @@ void MirrorCompare2_(SeqCntrA* sc_a, SeqCntrB* sc_b) {
         static_cast<size_t>(-1));
 }
 
-template <typename SeqCntr>
-void MirrorCompare(std::vector<SeqCntr*> const& scs) {
-    size_t cntr_cnt{ scs.size() };
+constexpr void MirrorCompare_() {}
 
-    if (cntr_cnt == 1) { return; }
+template <typename SeqCntr0>
+constexpr void MirrorCompare_(SeqCntr0) {}
 
-    for (size_t i{ 0 }; i < cntr_cnt; ++i) {
-        auto& sc_a{ scs[i] };
-        auto& sc_b{ scs[(i + 1) % cntr_cnt] };
-        (MirrorCompare2_)(sc_a, sc_b);
-    }
+template <typename SeqCntr0, typename SeqCntr1, typename... SeqCntrs>
+void MirrorCompare_(SeqCntr0 sc0, SeqCntr1 sc1, SeqCntrs*... scs) {
+    (MirrorCompare2_)(sc0, sc1);
+    (MirrorCompare_)(sc1, scs...);
+}
+
+template <typename SeqCntr0, typename SeqCntr1, typename... SeqCntrs>
+void MirrorCompare(SeqCntr0 sc0, SeqCntr1 sc1, SeqCntrs*... scs) {
+    (MirrorCompare_)(sc0, sc1, scs..., sc0);
 }
 
 enum Op : int {
@@ -1635,9 +1829,8 @@ enum Op : int {
     CURSOR_ADVANCE_R,
 };
 
-template <typename SeqCntr>
-void DoRandomOperations(std::vector<SeqCntr*> scs,
-                        size_t iter_cnt,  //
+template <typename... SeqCntrs>
+void DoRandomOperations(size_t iter_cnt,  //
 
                         size_t read_max_op_size,   //
                         size_t write_max_op_size,  //
@@ -1651,8 +1844,8 @@ void DoRandomOperations(std::vector<SeqCntr*> scs,
                         size_t cursor_step_l_max_op_size,  //
                         size_t cursor_step_r_max_op_size,  //
                         size_t cursor_advance_l_op_size,   //
-                        size_t cursor_advance_r_op_size    //
-) {
+                        size_t cursor_advance_r_op_size,   //
+                        SeqCntrs*... scs) {
     ZETA_Core_Unused(cursor_step_l_max_op_size);
     ZETA_Core_Unused(cursor_step_r_max_op_size);
     ZETA_Core_Unused(cursor_advance_l_op_size);
@@ -1682,52 +1875,52 @@ void DoRandomOperations(std::vector<SeqCntr*> scs,
         switch (ops[random::GenUniformRandomInt<size_t>(0, ops.size() - 1)]) {
         case Op::READ:
             ZETA_Core_DebugUtils_Logging_ImmLogMsg("READ");
-            (MirrorRandomRead)(scs, read_max_op_size);
+            (MirrorRandomRead)(read_max_op_size, scs...);
             break;
 
         case Op::WRITE:
             ZETA_Core_DebugUtils_Logging_ImmLogMsg("WRITE");
-            (MirrorRandomWrite)(scs, write_max_op_size);
+            (MirrorRandomWrite)(write_max_op_size, scs...);
             break;
 
         case Op::PUSH_L:
             ZETA_Core_DebugUtils_Logging_ImmLogMsg("PUSH_L");
-            (MirrorRandomPushL)(scs, push_l_max_op_size);
+            (MirrorRandomPushL)(push_l_max_op_size, scs...);
             break;
 
         case Op::PUSH_R:
             ZETA_Core_DebugUtils_Logging_ImmLogMsg("PUSH_R");
-            (MirrorRandomPushR)(scs, push_r_max_op_size);
+            (MirrorRandomPushR)(push_r_max_op_size, scs...);
             break;
 
         case Op::POP_L:
             ZETA_Core_DebugUtils_Logging_ImmLogMsg("POP_L");
-            (MirrorRandomPopL)(scs, pop_l_max_op_size);
+            (MirrorRandomPopL)(pop_l_max_op_size, scs...);
             break;
 
         case Op::POP_R:
             ZETA_Core_DebugUtils_Logging_ImmLogMsg("POP_R");
-            (MirrorRandomPopR)(scs, pop_r_max_op_size);
+            (MirrorRandomPopR)(pop_r_max_op_size, scs...);
             break;
 
         case Op::INSERT:
             ZETA_Core_DebugUtils_Logging_ImmLogMsg("INSERT");
-            (MirrorRandomInsert)(scs, insert_max_op_size);
+            (MirrorRandomInsert)(insert_max_op_size, scs...);
             break;
 
         case Op::ERASE:
             ZETA_Core_DebugUtils_Logging_ImmLogMsg("ERASE");
-            (MirrorRandomErase)(scs, erase_max_op_size);
+            (MirrorRandomErase)(erase_max_op_size, scs...);
             break;
 
         default: ZETA_Core_DebugUtils_Diag_Unreachable();
         }
 
-        for (auto& sc : scs) { (Sanitize)(sc); }
+        ((Sanitize)(scs), ...);
 
-        for (auto& sc : scs) { (CheckCursor)(sc, 16); }
+        ((CheckCursor)(scs, 16), ...);
 
-        (MirrorCompare)(scs);
+        (MirrorCompare)(scs...);
     }
 }
 
