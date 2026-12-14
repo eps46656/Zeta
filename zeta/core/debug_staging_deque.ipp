@@ -59,7 +59,7 @@ constexpr debug_staging_deque::Cursor& debug_staging_deque::Cursor::operator=(
 
 template <meta::IsNonConstObjectType Elem>
 constexpr debug_staging_deque::Cntr<Elem>::Cntr()
-    : deque{ new std::deque<Elem*>{} }
+    : deque{ new std::deque<ElemWrapper<Elem>>{} }
 #if ZETA_Core_DebugEnable
       ,
       stamp{ debug_utils::revision::GetStamp() }
@@ -255,7 +255,7 @@ constexpr void debug_staging_deque::Cntr<Elem>::PeekL(
 
     if (resolving_packet == nullptr) { return; }
 
-    Elem* elem{ deque->empty() ? nullptr : deque->front() };
+    Elem* elem{ deque->empty() ? nullptr : deque->front().elem };
 
     if (elem == nullptr) {
         resolving_packet->state.resolved = true;
@@ -291,7 +291,7 @@ constexpr void debug_staging_deque::Cntr<Elem>::PeekR(
 
     if (resolving_packet == nullptr) { return; }
 
-    Elem* elem{ deque->empty() ? nullptr : deque->back() };
+    Elem* elem{ deque->empty() ? nullptr : deque->back().elem };
 
     if (elem == nullptr) {
         resolving_packet->state.resolved = true;
@@ -376,6 +376,33 @@ constexpr void debug_staging_deque::Cntr<Elem>::Derefer(
     }
 }
 
+template <meta::IsNonConstObjectType Elem>
+constexpr void debug_staging_deque::Cntr<Elem>::SetRefIdx(
+    this auto&& self, seq_cntr::Tag, Cursor const* pos_cursor, size_t cnt,
+    size_t ref_idx) {
+    detail::CheckCursor_(self, pos_cursor);
+
+    auto* deque{ self.deque };
+
+    size_t idx{ pos_cursor->idx };
+
+    ZETA_Core_DebugUtils_Diag_PromiseAssert(
+        seq_cntr::op_check::CanRefer(idx, cnt, deque->size()));
+
+    if (ref_idx != static_cast<size_t>(-1)) {
+        ZETA_Core_DebugUtils_Diag_PromiseAssert(seq_cntr::op_check::CanRefer(
+            ref_idx, cnt, seq_cntr::max_max_elem_cnt));
+    }
+
+    for (; 0 < cnt; ++idx, --cnt) {
+        ElemWrapper<Elem>& elem_wrapper{ (*deque)[idx] };
+
+        elem_wrapper.ref_idx = ref_idx;
+
+        if (ref_idx != static_cast<size_t>(-1)) { ++ref_idx; }
+    }
+}
+
 namespace debug_staging_deque::detail {
 
 enum struct ReadWriteOp_ : unsigned char {
@@ -427,17 +454,23 @@ constexpr void ReadWrite_  // NOLINT(misc-use-internal-linkage)
         seq_cntr::op_check::CanDerefer(beg, cnt, deque->size()));
 
     for (size_t idx{ beg }, end{ beg + cnt }; idx < end; ++idx) {
+        ElemWrapper<Elem>& elem_wrapper{ (*deque)[idx] };
+
         lifecycle::StorageView<cntr_semantics, Elem> elem_view{
-            (*deque)[idx].elem
+            elem_wrapper.elem
         };
 
-        if constexpr (op == ReadWriteOp_::Read ||
-                      op == ReadWriteOp_::ReadWrite) {
+        if constexpr (op == ReadWriteOp_::Read) {
             seq_endpoint::acceptor::Transfer(endpoint, elem_view, sizeof(Elem),
                                              1);
         } else if constexpr (op == ReadWriteOp_::Write) {
             seq_endpoint::provider::Transfer(endpoint, elem_view, sizeof(Elem),
                                              1);
+            elem_wrapper.ref_idx = static_cast<size_t>(-1);
+        } else if constexpr (op == ReadWriteOp_::ReadWrite) {
+            seq_endpoint::acceptor::Transfer(endpoint, elem_view, sizeof(Elem),
+                                             1);
+            elem_wrapper.ref_idx = static_cast<size_t>(-1);
         } else {
             static_assert(false);
         }
@@ -513,7 +546,7 @@ constexpr void debug_staging_deque::Cntr<Elem>::PushL(
                                             dst_end_cursor == nullptr ||
                                             dst_beg_cursor != dst_end_cursor);
 
-    deque->insert(deque->begin(), cnt, nullptr);
+    deque->insert(deque->begin(), cnt, { nullptr, static_cast<size_t>(-1) });
 
     for (size_t idx{ 0 }; idx < cnt; ++idx) {
         Elem* elem{ debug_utils::memory::Malloc<Elem>(sizeof(Elem)) };
@@ -559,7 +592,7 @@ constexpr void debug_staging_deque::Cntr<Elem>::PushRefL(
                                             dst_end_cursor == nullptr ||
                                             dst_beg_cursor != dst_end_cursor);
 
-    deque->insert(deque->begin(), cnt, nullptr);
+    deque->insert(deque->begin(), cnt, { nullptr, static_cast<size_t>(-1) });
 
     for (size_t idx{ 0 }; idx < cnt; ++idx, ++ref_idx) {
         Elem* elem{ debug_utils::memory::Malloc<Elem>(sizeof(Elem)) };
@@ -607,7 +640,7 @@ constexpr void debug_staging_deque::Cntr<Elem>::PushR(
 
     size_t old_elem_cnt{ deque->size() };
 
-    deque->insert(deque->end(), cnt, nullptr);
+    deque->insert(deque->end(), cnt, { nullptr, static_cast<size_t>(-1) });
 
     for (size_t idx{ old_elem_cnt }; idx < deque->size(); ++idx) {
         Elem* elem{ debug_utils::memory::Malloc<Elem>(sizeof(Elem)) };
@@ -655,7 +688,7 @@ constexpr void debug_staging_deque::Cntr<Elem>::PushRefR(
 
     size_t old_elem_cnt{ deque->size() };
 
-    deque->insert(deque->end(), cnt, nullptr);
+    deque->insert(deque->end(), cnt, { nullptr, static_cast<size_t>(-1) });
 
     for (size_t idx{ old_elem_cnt }; idx < deque->size(); ++idx, ++ref_idx) {
         Elem* elem{ debug_utils::memory::Malloc<Elem>(sizeof(Elem)) };
@@ -706,7 +739,8 @@ constexpr void debug_staging_deque::Cntr<Elem>::Insert(
     self.stamp = debug_utils::revision::GetStamp();
 #endif
 
-    deque->insert(deque->begin() + static_cast<long long>(idx), cnt, nullptr);
+    deque->insert(deque->begin() + static_cast<long long>(idx), cnt,
+                  { nullptr, static_cast<size_t>(-1) });
 
     for (size_t i{ 0 }; i < cnt; ++i) {
         Elem* elem{ debug_utils::memory::Malloc<Elem>(sizeof(Elem)) };
@@ -753,7 +787,8 @@ constexpr void debug_staging_deque::Cntr<Elem>::InsertRef(
     self.stamp = debug_utils::revision::GetStamp();
 #endif
 
-    deque->insert(deque->begin() + static_cast<long long>(idx), cnt, nullptr);
+    deque->insert(deque->begin() + static_cast<long long>(idx), cnt,
+                  { nullptr, static_cast<size_t>(-1) });
 
     for (size_t i{ 0 }; i < cnt; ++i, ++ref_idx) {
         Elem* elem{ debug_utils::memory::Malloc<Elem>(sizeof(Elem)) };
@@ -798,7 +833,7 @@ constexpr void debug_staging_deque::Cntr<Elem>::PopL(
 #endif
 
     while (0 < cnt--) {
-        Elem* elem{ deque->front() };
+        Elem* elem{ deque->front().elem };
 
         seq_endpoint::acceptor::Transfer(
             acceptor, lifecycle::DestructingObjToMemView{ elem },
@@ -1005,61 +1040,30 @@ constexpr void debug_staging_deque::Cntr<Elem>::CursorAdvanceR(
 }
 
 template <meta::IsNonConstObjectType Elem>
-constexpr std::deque<conservative_staging_model::Seg>
-debug_staging_deque::Cntr<Elem>::GetStagingSegDeque(this Cntr const& self) {
+constexpr std::vector<seq_staging::Seg>
+debug_staging_deque::Cntr<Elem>::GetCanonSeqStagingSchema(
+    this Cntr const& self) {
     detail::CheckCntr_(self);
 
     auto* deque{ self.deque };
 
-    std::deque<conservative_staging_model::Seg> seg_deque;
-
-    size_t last_ref_end{ 0 };
+    seq_staging::SchemaBuilder seq_staging_schema_builder{
+        true,  // ignore_empty_seg
+        true,  // try_merge_dat_seg
+        true,  // try_merge_ref_seg
+    };
 
     for (auto iter{ deque->begin() }, end{ deque->end() }; iter != end;
          ++iter) {
         ElemWrapper<Elem>& elem_wrapper{ *iter };
 
-        if (seg_deque.empty()) {
-            seg_deque.push_back(
-                { .ref_idx = elem_wrapper.ref_idx, .elem = elem_wrapper.elem });
-
-            continue;
-        }
-
-        conservative_staging_model::Seg& last_seg{ seg_deque.back() };
-
-        bool cur_is_ref{ elem_wrapper.ref_idx != static_cast<size_t>(-1) };
-
-        if (cur_is_ref) {
-            ZETA_Core_DebugUtils_Diag_PromiseAssert(last_ref_end <=
-                                                    elem_wrapper.ref_idx);
-
-            last_ref_end = elem_wrapper.ref_idx + 1;
-        }
-
-        bool cat;
-
-        if (seg_deque.empty()) {
-            cat = false;
-        } else if (last_seg.is_ref) {
-            cat = cur_is_ref &&
-                  last_seg.ref_beg + last_seg.elem_cnt == elem_wrapper.ref_idx;
-        } else {
-            cat = cur_is_ref;
-        }
-
-        if (cat) {
-            ++last_seg.elem_cnt;
-        } else {
-            seg_deque.push_back(conservative_staging_model::Seg{
-                .is_ref{ cur_is_ref },
-                .ref_beg{ elem_wrapper.ref_idx },
-                .elem{ elem_wrapper.elem },
-            });
-        }
+        seq_staging_schema_builder.Append({
+            .ref_beg{ elem_wrapper.ref_idx },
+            .elem_cnt{ 1 },
+        });
     }
 
-    return seg_deque;
+    return seq_staging_schema_builder.schema;
 }
 
 }  // namespace zeta::core

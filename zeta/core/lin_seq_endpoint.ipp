@@ -31,7 +31,7 @@ constexpr size_t lin_seq_endpoint::acceptor::Acceptor<ElemView>::Transfer(
     utils::DisjointLinSeqTransfer(self.data, src, self.elem_stride,
                                   src_elem_stride, transfer_elem_cnt);
 
-    self.data.ptr = utils::PtrInc(
+    self.data.ptr = ptr_utils::PtrByteInc(
         self.data.ptr,
         self.elem_stride * static_cast<ptrdiff_t>(transfer_elem_cnt));
 
@@ -66,7 +66,7 @@ constexpr size_t lin_seq_endpoint::provider::Provider<ElemView>::Transfer(
     utils::DisjointLinSeqTransfer(dst, self.data, dst_elem_stride,
                                   self.elem_stride, transfer_elem_cnt);
 
-    self.data.ptr = utils::PtrInc(
+    self.data.ptr = ptr_utils::PtrByteInc(
         self.data.ptr,
         self.elem_stride * static_cast<ptrdiff_t>(transfer_elem_cnt));
 

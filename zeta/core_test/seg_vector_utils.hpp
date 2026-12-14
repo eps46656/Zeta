@@ -5,7 +5,6 @@
 #include <zeta/core/allocator.ipp>
 #include <zeta/core/poly_allocator.hpp>
 #include <zeta/core/poly_allocator.ipp>
-#include <zeta/core/poly_seq_cntr.ipp>
 #include <zeta/core/seg_vector.ipp>
 #include <zeta/core/seq_cntr.hpp>
 #include <zeta/core/seq_cntr.ipp>
@@ -13,9 +12,6 @@
 #include <zeta/core_test/std_allocator.hpp>
 
 namespace zeta::core_test::seg_vector_utils {
-
-template <core::meta::IsNonConstObjectType Elem>
-using PolySeqCntr = core::poly_seq_cntr::Cntr<Elem>;
 
 template <core::meta::IsNonConstObjectType Elem>
 using SegVector =
@@ -40,7 +36,7 @@ struct Pack {
 };
 
 template <core::meta::IsNonConstObjectType Elem>
-constexpr PolySeqCntr<Elem> Create(size_t stride, size_t seg_elem_slot_cnt);
+constexpr SegVector<Elem> Create(size_t stride, size_t seg_elem_slot_cnt);
 
 template <core::meta::IsNonConstObjectType Elem>
 constexpr void Destroy(void* sv);
@@ -49,18 +45,16 @@ template <core::meta::IsNonConstObjectType Elem>
 constexpr void Sanitize(void const* sv);
 
 template <core::meta::IsNonConstObjectType Elem>
-constexpr PolySeqCntr<Elem> Create(size_t seg_elem_slot_cnt) {
+constexpr SegVector<Elem>* Create(size_t seg_elem_slot_cnt) {
     Pack<Elem>* pack{ new Pack<Elem>{ seg_elem_slot_cnt } };
 
     auto* sv{ &pack->sv };
 
-    PolySeqCntr<Elem> poly_seq_cntr{ *sv };
-
-    seq_cntr_utils::AddSanitizeFunc(sv, Sanitize<Elem>);
+    seq_cntr_utils::AddSanityCheckFunc(sv, Sanitize<Elem>);
 
     seq_cntr_utils::AddDestroyFunc(sv, Destroy<Elem>);
 
-    return poly_seq_cntr;
+    return sv;
 }
 
 template <core::meta::IsNonConstObjectType Elem>

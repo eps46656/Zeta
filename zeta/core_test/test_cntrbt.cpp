@@ -9,26 +9,19 @@
 #include <zeta/core/rbtree.ipp>
 #include <zeta/core/utils.ipp>
 #include <zeta/core_test/random.hpp>
+#include <zeta/core_test/rbtree_utils.hpp>
 
+/*
 using BinTreeNode = zeta::core::basic_bin_tree_node::Node<
     void*, true, true, false, true,
     zeta::core::basic_bin_tree_node::PrimaryColor::P>;
+*/
 
+template <typename BinTreeNode>
 struct Node {
-    BinTreeNode n;
-};
-
-struct NodeCup {
-    Node* linked_node;
+    BinTreeNode btn;
     size_t size;
 };
-
-std::vector<NodeCup> vec;
-
-size_t size_sum;
-
-BinTreeNode* root;
-BinTreeNode* rb;
 
 /*
 template <>
@@ -114,157 +107,186 @@ struct zeta::core::rbtree::NodeTraits<BinTreeNode> {
 };
 */
 
-constexpr void CompareLR() {
-    BinTreeNode* n{ zeta::core::bin_tree::GetMostL(root).first };
+template <typename BinTreeNode>
+constexpr size_t GetTotalSize(std::vector<Node<BinTreeNode>*> const& nodes) {
+    Node<BinTreeNode>* root{ nullptr };
+    size_t total_size{ 0 };
 
-    auto iter{ vec.begin() };
-    auto end{ vec.end() };
-
-    for (;;) {
-        if (iter == end) {
-            ZETA_Core_DebugUtils_Diag_PromiseAssert(n == nullptr);
-            return;
+    for (Node<BinTreeNode>* node : nodes) {
+        if (zeta::core::bin_tree::GetP(&node->btn) == nullptr) {
+            ZETA_Core_DebugUtils_Diag_PromiseAssert(root == nullptr);
+            root = node;
         }
 
-        ZETA_Core_DebugUtils_Diag_PromiseAssert(n != nullptr);
+        total_size += node->size;
+    }
 
-        Node* node{ ZETA_Core_MemberToStruct(Node, n, n) };
+    ZETA_Core_DebugUtils_Diag_PromiseAssert(root != nullptr);
 
-        ZETA_Core_DebugUtils_Diag_PromiseAssert(iter->linked_node == node);
-        ZETA_Core_DebugUtils_Diag_PromiseAssert(
-            iter->size == zeta::core::bin_tree::GetSize(n));
+    ZETA_Core_DebugUtils_Diag_PromiseAssert(
+        zeta::core::bin_tree::GetAccSize(&root->btn) == total_size);
 
-        ++iter;
-        n = zeta::core::bin_tree::StepR(n);
+    return total_size;
+}
+
+template <typename BinTreeNode>
+constexpr void FlatNodes_(std::vector<Node<BinTreeNode>*>& dst,
+                          Node<BinTreeNode>* n) {
+    BinTreeNode* btnl{ zeta::core::bin_tree::GetL(&n->btn) };
+    BinTreeNode* btnr{ zeta::core::bin_tree::GetR(&n->btn) };
+
+    if (btnl != nullptr) {
+        (FlatNodes_)(dst,
+                     ZETA_Core_MemberToStruct(Node<BinTreeNode>, btn, btnl));
+    }
+
+    dst.push_back(n);
+
+    if (btnr != nullptr) {
+        (FlatNodes_)(dst,
+                     ZETA_Core_MemberToStruct(Node<BinTreeNode>, btn, btnr));
     }
 }
 
-constexpr void CompareRL() {
-    BinTreeNode* n{ zeta::core::bin_tree::GetMostR(root).first };
-    auto iter{ vec.rbegin() };
-    auto end{ vec.rend() };
+template <typename BinTreeNode>
+constexpr std::vector<Node<BinTreeNode>*> FlatNodes(Node<BinTreeNode>* n) {
+    std::vector<Node<BinTreeNode>*> ret;
 
-    for (;;) {
-        if (iter == end) {
-            ZETA_Core_DebugUtils_Diag_PromiseAssert(n == nullptr);
-            return;
-        }
+    if (n != nullptr) { (FlatNodes_)(ret, n); }
 
-        ZETA_Core_DebugUtils_Diag_PromiseAssert(n != nullptr);
-
-        Node* node{ ZETA_Core_MemberToStruct(Node, n, n) };
-
-        ZETA_Core_DebugUtils_Diag_PromiseAssert(iter->linked_node == node);
-        ZETA_Core_DebugUtils_Diag_PromiseAssert(
-            iter->size == zeta::core::bin_tree::GetSize(n));
-
-        ++iter;
-        n = zeta::core::bin_tree::StepL(n);
-    }
+    return ret;
 }
 
-constexpr void Sanitize() {
+template <typename BinTreeNode>
+constexpr void Sanitize(std::vector<Node<BinTreeNode>*> const& nodes) {
+    Node<BinTreeNode>* root{ nullptr };
+    size_t total_size{ 0 };
+
+    for (Node<BinTreeNode>* node : nodes) {
+        if (zeta::core::bin_tree::GetP(&node->btn) == nullptr) {
+            ZETA_Core_DebugUtils_Diag_PromiseAssert(root == nullptr);
+            root = node;
+        }
+
+        total_size += node->size;
+    }
+
+    if (nodes.empty()) {
+        ZETA_Core_DebugUtils_Diag_PromiseAssert(total_size == 0);
+    } else {
+        ZETA_Core_DebugUtils_Diag_PromiseAssert(root != nullptr);
+
+        ZETA_Core_DebugUtils_Diag_PromiseAssert(
+            zeta::core::bin_tree::GetAccSize(&root->btn) == total_size);
+    }
+
+    {
+        std::vector<Node<BinTreeNode>*> flatten_nodes{ (FlatNodes)(root) };
+
+        ZETA_Core_DebugUtils_Diag_LogVar(nodes.size());
+        ZETA_Core_DebugUtils_Diag_LogVar(flatten_nodes.size());
+
+        if (flatten_nodes != nodes) {
+            size_t n{ std::min(flatten_nodes.size(), nodes.size()) };
+
+            for (size_t i{ 0 }; i < n; ++i) {
+                if (flatten_nodes[i] == nodes[i]) { continue; }
+
+                ZETA_Core_DebugUtils_Diag_LogVar(i);
+                ZETA_Core_DebugUtils_Diag_LogVar(flatten_nodes[i]);
+                ZETA_Core_DebugUtils_Diag_LogVar(nodes[i]);
+                ZETA_Core_DebugUtils_Diag_Unreachable();
+
+                break;
+            }
+        }
+    }
+
     zeta::core::debug_utils::mem_recording::MemRecorder mr;
 
-    zeta::core::rbtree::SanityCheck(mr, root);
+    if (root != nullptr) { zeta::core::rbtree::SanityCheck(mr, &root->btn); }
 
-    CompareLR();
-    CompareRL();
-}
+    for (size_t i{ 0 }, cnt{ nodes.size() }; i < cnt; ++i) {
+        Node<BinTreeNode>* node{ nodes[i] };
 
-size_t fallback_sign{ 0x479237197577 };
+        ZETA_Core_DebugUtils_Diag_PromiseAssert(
+            node->size == zeta::core::bin_tree::GetSize(&node->btn));
 
-constexpr void AccessL(size_t idx) {
-    auto [target_n_l,
-          target_tail_idx_l]{ zeta::core::bin_tree::AccessL(root, idx) };
+        if (0 < i) {
+            Node<BinTreeNode>* prv_node{ nodes[i - 1] };
 
-    ZETA_Core_DebugUtils_Diag_PromiseAssert(
-        zeta::core::bin_tree::GetAccSize(root) == size_sum);
+            ZETA_Core_DebugUtils_Diag_PromiseAssert(
+                zeta::core::bin_tree::StepR(&prv_node->btn) == &node->btn);
 
-    auto target_iter{ vec.end() };
-
-    for (auto iter{ vec.begin() }, end{ vec.end() }; iter != end; ++iter) {
-        if (idx < iter->size) {
-            target_iter = iter;
-            break;
+            ZETA_Core_DebugUtils_Diag_PromiseAssert(
+                &prv_node->btn == zeta::core::bin_tree::StepL(&node->btn));
         }
 
-        idx -= iter->size;
-    }
-
-    if (target_iter == vec.end()) {
-        ZETA_Core_DebugUtils_Diag_PromiseAssert(target_n_l == nullptr);
-    } else {
-        ZETA_Core_DebugUtils_Diag_PromiseAssert(&target_iter->linked_node->n ==
-                                                target_n_l);
-    }
-
-    ZETA_Core_DebugUtils_Diag_PromiseAssert(target_tail_idx_l == idx);
-}
-
-constexpr void AccessR(size_t idx) {
-    auto [target_n_r,
-          target_tail_idx_r]{ zeta::core::bin_tree::AccessR(root, idx) };
-
-    ZETA_Core_DebugUtils_Diag_PromiseAssert(
-        zeta::core::bin_tree::GetAccSize(root) == size_sum);
-
-    auto target_iter{ vec.rend() };
-
-    for (auto iter{ vec.rbegin() }, end{ vec.rend() }; iter != end; ++iter) {
-        if (idx < iter->size) {
-            target_iter = iter;
-            break;
+        if (i == 0) {
+            ZETA_Core_DebugUtils_Diag_PromiseAssert(
+                nullptr == zeta::core::bin_tree::StepL(&node->btn));
         }
 
-        idx -= iter->size;
+        if (i == cnt - 1) {
+            ZETA_Core_DebugUtils_Diag_PromiseAssert(
+                zeta::core::bin_tree::StepR(&node->btn) == nullptr);
+        }
     }
-
-    if (target_iter == vec.rend()) {
-        ZETA_Core_DebugUtils_Diag_PromiseAssert(target_n_r == nullptr);
-    } else {
-        ZETA_Core_DebugUtils_Diag_PromiseAssert(&target_iter->linked_node->n ==
-                                                target_n_r);
-    }
-
-    ZETA_Core_DebugUtils_Diag_PromiseAssert(target_tail_idx_r == idx);
 }
 
-constexpr void AccessLR(size_t idx) {
+template <typename BinTreeNode>
+constexpr void AccessLR(std::vector<Node<BinTreeNode>*> const& nodes,
+                        size_t idx) {
+    Node<BinTreeNode> const* root{ nullptr };
+    size_t total_size{ 0 };
+
+    for (Node<BinTreeNode>* node : nodes) {
+        if (zeta::core::bin_tree::GetP(&node->btn) == nullptr) {
+            ZETA_Core_DebugUtils_Diag_PromiseAssert(root == nullptr);
+            root = node;
+        }
+
+        total_size += node->size;
+    }
+
+    ZETA_Core_DebugUtils_Diag_PromiseAssert(root != nullptr);
+
+    ZETA_Core_DebugUtils_Diag_PromiseAssert(
+        zeta::core::bin_tree::GetAccSize(&root->btn) == total_size);
+
+    ZETA_Core_DebugUtils_Diag_PromiseAssert(idx < total_size);
+
     auto [target_n_l,
-          target_tail_idx_l]{ zeta::core::bin_tree::AccessL(root, idx) };
+          target_tail_idx_l]{ zeta::core::bin_tree::AccessL(&root->btn, idx) };
 
     auto [target_n_r, target_tail_idx_r]{ zeta::core::bin_tree::AccessR(
-        root, size_sum - 1 - idx) };
-
-    ZETA_Core_DebugUtils_Diag_PromiseAssert(
-        zeta::core::bin_tree::GetAccSize(root) == size_sum);
+        &root->btn, total_size - 1 - idx) };
 
     size_t last_size;
 
-    auto target_iter{ vec.end() };
+    Node<BinTreeNode> const* target_node{ nullptr };
 
-    for (auto iter{ vec.begin() }, end{ vec.end() }; iter != end; ++iter) {
-        last_size = iter->size;
+    for (Node<BinTreeNode>* node : nodes) {
+        last_size = node->size;
 
         if (idx < last_size) {
-            target_iter = iter;
+            target_node = node;
             break;
         }
 
         idx -= last_size;
     }
 
-    if (target_iter == vec.end()) {
+    if (target_node == nullptr) {
         ZETA_Core_DebugUtils_Diag_PromiseAssert(target_n_l == nullptr);
         ZETA_Core_DebugUtils_Diag_PromiseAssert(target_n_r == nullptr);
 
         ZETA_Core_DebugUtils_Diag_PromiseAssert(target_tail_idx_l == idx);
         ZETA_Core_DebugUtils_Diag_PromiseAssert(target_tail_idx_r == idx);
     } else {
-        ZETA_Core_DebugUtils_Diag_PromiseAssert(&target_iter->linked_node->n ==
+        ZETA_Core_DebugUtils_Diag_PromiseAssert(&target_node->btn ==
                                                 target_n_l);
-        ZETA_Core_DebugUtils_Diag_PromiseAssert(&target_iter->linked_node->n ==
+        ZETA_Core_DebugUtils_Diag_PromiseAssert(&target_node->btn ==
                                                 target_n_r);
 
         ZETA_Core_DebugUtils_Diag_PromiseAssert(target_tail_idx_l == idx);
@@ -273,105 +295,255 @@ constexpr void AccessLR(size_t idx) {
     }
 }
 
-inline void Insert(size_t idx, size_t size) {
+template <typename BinTreeNode>
+constexpr void Insert(std::vector<Node<BinTreeNode>*>& nodes, size_t idx,
+                      size_t size) {
     ZETA_Core_DebugUtils_Diag_PromiseAssert(0 <= idx);
-    ZETA_Core_DebugUtils_Diag_PromiseAssert(idx <= vec.size());
+    ZETA_Core_DebugUtils_Diag_PromiseAssert(idx <= nodes.size());
 
-    Node* new_node{ new Node{ .n{ 0 } } };
+    Node<BinTreeNode>* new_node{ new Node<BinTreeNode>{
+        .btn{ 0 },
+        .size{ size },
+    } };
 
-    zeta::core::bin_tree::SetSize(&new_node->n, size);
+    zeta::core::bin_tree::SetSize(&new_node->btn, size);
 
     ZETA_Core_DebugUtils_Diag_PromiseAssert(
-        zeta::core::bin_tree::GetSize(&new_node->n) == size);
+        zeta::core::bin_tree::GetSize(&new_node->btn) == size);
 
-    size_sum += size;
+    BinTreeNode* root{ zeta::core::rbtree::Insert(
+        0 < idx ? &nodes[idx - 1]->btn : nullptr,
+        idx < nodes.size() ? &nodes[idx]->btn : nullptr, &new_node->btn) };
 
-    if (idx < vec.size()) {
-        Node* ins_node{ vec[idx].linked_node };
-        root = zeta::core::rbtree::InsertL(&ins_node->n, &new_node->n);
-    } else if (vec.size() == 0) {
-        root = &new_node->n;
-        zeta::core::rbtree::SetColor(&new_node->n, zeta::core::rbtree::black);
+    ZETA_Core_DebugUtils_Diag_PromiseAssert(root != nullptr);
+    ZETA_Core_DebugUtils_Diag_PromiseAssert(zeta::core::bin_tree::GetP(root) ==
+                                            nullptr);
+
+    nodes.insert(nodes.begin() + static_cast<long long>(idx), new_node);
+}
+
+template <typename BinTreeNode>
+constexpr void Erase(std::vector<Node<BinTreeNode>*>& nodes, size_t idx) {
+    ZETA_Core_DebugUtils_Diag_PromiseAssert(0 <= idx);
+    ZETA_Core_DebugUtils_Diag_PromiseAssert(idx < nodes.size());
+
+    Node<BinTreeNode>* target_node{ nodes[idx] };
+
+    BinTreeNode* root{ zeta::core::rbtree::Extract(&target_node->btn) };
+
+    if (nodes.size() == 1) {
+        ZETA_Core_DebugUtils_Diag_PromiseAssert(root == nullptr);
     } else {
-        Node* ins_node{ vec.back().linked_node };
-        root = zeta::core::rbtree::InsertR(&ins_node->n, &new_node->n);
+        ZETA_Core_DebugUtils_Diag_PromiseAssert(root != nullptr);
+        ZETA_Core_DebugUtils_Diag_PromiseAssert(
+            zeta::core::bin_tree::GetP(root) == nullptr);
     }
 
-    vec.insert(vec.begin() + static_cast<long long>(idx),
-               {
-                   .linked_node = new_node,
-                   .size        = size,
-               });
-}
-
-inline void Erase(size_t idx) {
-    ZETA_Core_DebugUtils_Diag_PromiseAssert(0 <= idx);
-    ZETA_Core_DebugUtils_Diag_PromiseAssert(idx < vec.size());
-
-    size_sum -= vec[idx].size;
-
-    Node* target_node{ vec[idx].linked_node };
-    root = zeta::core::rbtree::Extract(&target_node->n);
     delete target_node;
 
-    vec.erase(vec.begin() + static_cast<long long>(idx));
+    nodes.erase(nodes.begin() + static_cast<long long>(idx));
 }
 
-inline void main1() {
+constexpr void main1() {
     unsigned seed{ static_cast<unsigned>(time(nullptr)) };
 
     ZETA_Core_DebugUtils_Logging_ImmLogVar(seed);
 
-    size_sum = 0;
-    root     = nullptr;
+    zeta::core_test::random::RandomContext& random_context{
+        zeta::core_test::random::default_random_context
+    };
+
+    using BinTreeNode = zeta::core::basic_bin_tree_node::Node<
+        void*, true, true, false, true,
+        zeta::core::basic_bin_tree_node::PrimaryColor::P>;
+
+    std::vector<Node<BinTreeNode>*> nodes;
 
     for (int i{ 0 }; i < 1024; ++i) {
-        Insert(
-            zeta::core_test::random::GenUniformRandomInt<size_t>(0, vec.size()),
-            zeta::core_test::random::GenUniformRandomInt<size_t>(0, 16));
+        (Insert)(nodes,
+                 zeta::core_test::random::GenUniformRandomInt<size_t>(
+                     random_context, 0, nodes.size()),
+                 zeta::core_test::random::GenUniformRandomInt<size_t>(
+                     random_context, 0, 16));
 
-        Sanitize();
+        (Sanitize)(nodes);
     }
 
     for (int _{ 0 }; _ < 16; ++_) {
         ZETA_Core_DebugUtils_Logging_ImmLogVar(_);
 
         for (int i{ 0 }, end{ zeta::core_test::random::GenUniformRandomInt<int>(
-                             1024, 1024 + 4096) };
+                             random_context, 1024, 1024 + 4096) };
              i < end; ++i) {
-            Insert(zeta::core_test::random::GenUniformRandomInt<size_t>(
-                       0, vec.size()),
-                   zeta::core_test::random::GenUniformRandomInt<size_t>(0, 16));
+            (Insert)(nodes,
+                     zeta::core_test::random::GenUniformRandomInt<size_t>(
+                         random_context, 0, nodes.size()),
+                     zeta::core_test::random::GenUniformRandomInt<size_t>(
+                         random_context, 0, 16));
 
-            Sanitize();
+            (Sanitize)(nodes);
         }
 
         for (int i{ 0 },
              end{ static_cast<int>(
-                 std::min(vec.size(),
+                 std::min(nodes.size(),
                           zeta::core_test::random::GenUniformRandomInt<size_t>(
-                              1024, 1024 + 4096))) };
+                              random_context, 1024, 1024 + 4096))) };
              i < end; ++i) {
-            Erase(zeta::core_test::random::GenUniformRandomInt<size_t>(
-                      0, vec.size() - 1) %
-                  vec.size());
-            Sanitize();
+            (Erase)(nodes, zeta::core_test::random::GenUniformRandomInt<size_t>(
+                               random_context, 0, nodes.size() - 1) %
+                               nodes.size());
+
+            (Sanitize)(nodes);
         }
 
-        for (int i{ 0 }, end{ static_cast<int>(vec.size()) * 2 }; i < end;
+        for (int i{ 0 }, end{ static_cast<int>(nodes.size()) * 2 }; i < end;
              ++i) {
-            AccessL(zeta::core_test::random::GenUniformRandomInt<size_t>(
-                0, size_sum * 2));
-            AccessR(zeta::core_test::random::GenUniformRandomInt<size_t>(
-                0, size_sum * 2));
-            AccessLR(zeta::core_test::random::GenUniformRandomInt<size_t>(
-                0, size_sum - 1));
+            (AccessLR)(nodes,
+                       zeta::core_test::random::GenUniformRandomInt<size_t>(
+                           random_context, 0, (GetTotalSize)(nodes)-1));
         }
     }
 }
 
+constexpr void main2() {
+    unsigned random_seed{ static_cast<unsigned>(time(nullptr)) };
+    unsigned fixed_seed{ 1729615114 };
+
+    unsigned seed{ random_seed };
+    // unsigned seed{ fixed_seed };
+
+    ZETA_Core_DebugUtils_Logging_ImmLogCurPos();
+
+    ZETA_Core_DebugUtils_Logging_ImmLogVar(random_seed);
+    ZETA_Core_DebugUtils_Logging_ImmLogVar(fixed_seed);
+    ZETA_Core_DebugUtils_Logging_ImmLogVar(seed);
+
+    zeta::core_test::random::RandomContext& random_context{
+        zeta::core_test::random::default_random_context
+    };
+
+    random_context.SetSeed(seed);
+
+    using BinTreeNode = zeta::core::basic_bin_tree_node::Node<
+        void*,  // LinkType
+        true,   // p_color_en
+        false,  // l_color_en
+        false,  // r_color_en
+        true,   // acc_size_en
+        zeta::core::basic_bin_tree_node::PrimaryColor::P>;
+
+    std::vector<Node<BinTreeNode>*> nodes;
+
+    auto reset{ [&](size_t case_2_weight, size_t case_3_l_weight,
+                    size_t case_3_r_weight, size_t case_4_weight) {
+        size_t cnt{ zeta::core_test::random::GenUniformRandomInt<size_t>(
+            random_context, 0, 25) };
+
+        while (nodes.size() < cnt) {
+            nodes.push_back(new Node<BinTreeNode>{
+                .btn{ 0 },
+                .size{ zeta::core_test::random::GenUniformRandomInt<size_t>(
+                    random_context, 0, 16) },
+            });
+        }
+
+        while (cnt < nodes.size()) {
+            delete nodes.back();
+            nodes.pop_back();
+        }
+
+        std::vector<BinTreeNode*> btns;
+        btns.resize(cnt);
+
+        for (size_t i{ 0 }; i < cnt; ++i) {
+            nodes[i]->btn.acc_size = 0;
+
+            nodes[i]->size =
+                zeta::core_test::random::GenUniformRandomInt<size_t>(
+                    random_context, 0, 16);
+
+            btns[i] = &nodes[i]->btn;
+        }
+
+        zeta::core_test::rbtree_utils::CompositeNodes<BinTreeNode>(
+            random_context,
+            btns.begin(),             // beg
+            btns.end(),               // end
+            static_cast<size_t>(-1),  // black_height
+            case_2_weight,            // case_2_weight
+            case_3_l_weight,          // case_3_l_weight
+            case_3_r_weight,          // case_3_r_weight
+            case_4_weight             // case_4_weight
+        );
+
+        for (size_t i{ 0 }; i < cnt; ++i) {
+            zeta::core::bin_tree::AddDiffSize(&nodes[i]->btn, nodes[i]->size);
+        }
+
+        (Sanitize)(nodes);
+
+        for (size_t i{ 0 }; i < cnt; ++i) {
+            if (nodes[i]->size !=
+                zeta::core::bin_tree::GetSize(&nodes[i]->btn)) {
+                ZETA_Core_DebugUtils_Logging_ImmLogVar(i);
+
+                ZETA_Core_DebugUtils_Logging_ImmLogVar(nodes[i]->size);
+                ZETA_Core_DebugUtils_Logging_ImmLogVar(
+                    zeta::core::bin_tree::GetSize(&nodes[i]->btn));
+
+                ZETA_Core_DebugUtils_Diag_Unreachable();
+            }
+        }
+    } };
+
+    for (size_t _{ 0 }; _ < 1024 * 16; ++_) {
+        ZETA_Core_DebugUtils_Logging_ImmLogVar(_);
+
+        reset(  //
+            1,  // case_2_weight
+            1,  // case_3_l_weight
+            1,  // case_3_r_weight
+            1   // case_4_weight
+        );
+
+        reset(  //
+            1,  // case_2_weight
+            0,  // case_3_l_weight
+            0,  // case_3_r_weight
+            0   // case_4_weight
+        );
+
+        reset(  //
+            1,  // case_2_weight
+            1,  // case_3_l_weight
+            0,  // case_3_r_weight
+            0   // case_4_weight
+        );
+
+        reset(  //
+            1,  // case_2_weight
+            0,  // case_3_l_weight
+            1,  // case_3_r_weight
+            0   // case_4_weight
+        );
+
+        reset(  //
+            1,  // case_2_weight
+            0,  // case_3_l_weight
+            0,  // case_3_r_weight
+            1   // case_4_weight
+        );
+
+        ZETA_Core_DebugUtils_Logging_ImmLogMsg("OK");
+    }
+}
+
 int main() {
-    main1();
+    // main1();
+    main2();
+
     std::cout << "ok\n";
+
     return 0;
 }

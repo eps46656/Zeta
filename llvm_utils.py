@@ -338,6 +338,8 @@ class LLVMToolchain:
 
             *(f"--include-directory={utils.to_resolved_path(include_dir)}"
               for include_dir in self.c_include_dirs),
+
+            "-ftrivial-auto-var-init=pattern",
         ]
 
         self.compile_args[utils.Language.C] = c_compile_args
@@ -362,6 +364,8 @@ class LLVMToolchain:
             "-Wold-style-cast",
             "-Wconversion",
             "-Wsign-conversion",
+
+            "-ftrivial-auto-var-init=pattern",
 
             # "-fno-exceptions",
             # "-fno-rtti",
@@ -395,6 +399,8 @@ class LLVMToolchain:
               for include_dir in self.c_include_dirs),
             # "-lstdc++",
             # "-lm",
+
+            "-fuse-ld=lld",
 
             # "-lC:/Program Files/clang+llvm-19.1.4-x86_64-pc-windows-msvc/lib/clang/19/lib/windows/clang_rt.builtins-x86_64",
 

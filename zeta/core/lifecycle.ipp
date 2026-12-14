@@ -28,7 +28,7 @@ constexpr void lifecycle::InvokeLinSeqConstructor(Elem* data,
     if (elem_cnt == 0) { return; }
 
     for (size_t i{ elem_stride == 0 ? 1 : elem_cnt }; 0 < i--;
-         data = utils::PtrInc(data, elem_stride)) {
+         data = ptr_utils::PtrByteInc(data, elem_stride)) {
         (InvokeConstructor)(data, meta::Forward<Args>(args)...);
     }
 }
@@ -46,14 +46,14 @@ constexpr void lifecycle::InvokeLinSeqDestructor(Elem* data, size_t elem_stride,
     if (elem_cnt == 0) { return; }
 
     for (size_t i{ elem_stride == 0 ? 1 : elem_cnt }; 0 < i--;
-         data = utils::PtrInc(data, elem_stride)) {
+         data = ptr_utils::PtrByteInc(data, elem_stride)) {
         (InvokeDestructor)(*data);
     }
 }
 
 template <lifecycle::StorageSemantics semantics, meta::IsNonConstObjectType Obj>
-constexpr lifecycle::StorageView<semantics, Obj>::StorageView(Obj* ptr)
-    : ptr{ ptr } {
+constexpr lifecycle::StorageView<semantics, Obj>::StorageView(Obj* from_ptr)
+    : ptr{ from_ptr } {
     this->AssertIsValid();
 }
 
@@ -91,30 +91,24 @@ constexpr bool lifecycle::StorageView<semantics, Obj>::IsNull() {
 }
 
 template <lifecycle::StorageSemantics semantics, meta::IsNonConstObjectType Obj>
+template <lifecycle::StorageSemantics to_semantics>
 constexpr decltype(auto) lifecycle::StorageView<semantics, Obj>::GetRef(
     this StorageView const& self)
-    requires(StorageView::semantics ==
-                 lifecycle::StorageSemantics::DestructingObjToMem ||
-             StorageView::semantics == lifecycle::StorageSemantics::LeftObj ||
-             StorageView::semantics ==
-                 lifecycle::StorageSemantics::ConstLeftObj ||
-             StorageView::semantics == lifecycle::StorageSemantics::RightObj ||
-             StorageView::semantics ==
-                 lifecycle::StorageSemantics::ConstRightObj)
+    requires((IsStorageSemanticsConvertible)(semantics, to_semantics))
 {
     self.AssertIsValid();
 
     ZETA_Core_DebugUtils_Diag_PromiseAssert(self.ptr != nullptr);
 
-    if constexpr (semantics == StorageSemantics::DestructingObjToMem) {
+    if constexpr (to_semantics == StorageSemantics::DestructingObjToMem) {
         return static_cast<Obj&&>(*self.ptr);
-    } else if constexpr (semantics == StorageSemantics::LeftObj) {
+    } else if constexpr (to_semantics == StorageSemantics::LeftObj) {
         return static_cast<Obj&>(*self.ptr);
-    } else if constexpr (semantics == StorageSemantics::ConstLeftObj) {
+    } else if constexpr (to_semantics == StorageSemantics::ConstLeftObj) {
         return static_cast<Obj const&>(*self.ptr);
-    } else if constexpr (semantics == StorageSemantics::RightObj) {
+    } else if constexpr (to_semantics == StorageSemantics::RightObj) {
         return static_cast<Obj&&>(*self.ptr);
-    } else if constexpr (semantics == StorageSemantics::ConstRightObj) {
+    } else if constexpr (to_semantics == StorageSemantics::ConstRightObj) {
         return static_cast<Obj const&&>(*self.ptr);
     } else {
         static_assert(false);
@@ -145,6 +139,8 @@ lifecycle::StorageView<semantics, Obj>::operator=(
     StorageView<from_semantics, Obj> const& from_view)
     requires((IsStorageSemanticsConvertible)(from_semantics, semantics))
 {
+    from_view.AssertIsValid();
+
     self.ptr = from_view.ptr;
 
     return self;
@@ -154,6 +150,8 @@ template <lifecycle::StorageSemantics semantics, meta::IsNonConstObjectType Obj>
 constexpr lifecycle::StorageView<semantics, Obj>&
 lifecycle::StorageView<semantics, Obj>::operator=(
     this StorageView const& self, DynamicStorageView<Obj> const& from_view) {
+    from_view.AssertIsValid();
+
     ZETA_Core_DebugUtils_Diag_PromiseAssert(
         (IsStorageSemanticsConvertible)(from_view.semantics, semantics));
 
@@ -166,8 +164,23 @@ template <lifecycle::StorageSemantics semantics, meta::IsNonConstObjectType Obj>
 constexpr void lifecycle::StorageView<semantics, Obj>::AssertIsValid() {}
 
 template <meta::IsNonConstObjectType Obj>
+constexpr lifecycle::StorageView<lifecycle::StorageSemantics::Null,
+                                 Obj>::StorageView(Obj* from_ptr) {
+    ZETA_Core_DebugUtils_Diag_PromiseAssert(from_ptr == nullptr);
+}
+
+template <meta::IsNonConstObjectType Obj>
+template <meta::IsObjectType FromObj>
+constexpr lifecycle::StorageView<lifecycle::StorageSemantics::Null,
+                                 Obj>::StorageView(FromObj* from_ptr) {
+    ZETA_Core_DebugUtils_Diag_PromiseAssert(from_ptr == nullptr);
+}
+
+template <meta::IsNonConstObjectType Obj>
 constexpr lifecycle::StorageView<lifecycle::StorageSemantics::Null, Obj>::
     StorageView(DynamicStorageView<Obj> const& from_view) {
+    from_view.AssertIsValid();
+
     ZETA_Core_DebugUtils_Diag_PromiseAssert(from_view.semantics ==
                                             lifecycle::StorageSemantics::Null);
     ZETA_Core_DebugUtils_Diag_PromiseAssert(from_view.ptr == nullptr);
@@ -195,9 +208,20 @@ lifecycle::StorageView<lifecycle::StorageSemantics::Null, Obj>::ToDynamic() {
 }
 
 template <meta::IsNonConstObjectType Obj>
-constexpr void
-lifecycle::StorageView<lifecycle::StorageSemantics::Null, Obj>::AssertIsValid(
-    this StorageView const&) {}
+constexpr lifecycle::StorageView<lifecycle::StorageSemantics::Null, Obj>&
+lifecycle::StorageView<lifecycle::StorageSemantics::Null, Obj>::operator=(
+    this StorageView const& self, DynamicStorageView<Obj> const& from_view) {
+    from_view.AssertIsValid();
+
+    ZETA_Core_DebugUtils_Diag_PromiseAssert(from_view.semantics ==
+                                            lifecycle::StorageSemantics::Null);
+
+    return self;
+}
+
+template <meta::IsNonConstObjectType Obj>
+constexpr void lifecycle::StorageView<lifecycle::StorageSemantics::Null,
+                                      Obj>::AssertIsValid() {}
 
 template <meta::IsNonConstObjectType Obj>
 constexpr lifecycle::DynamicStorageView<Obj>::DynamicStorageView(
@@ -233,16 +257,38 @@ constexpr bool lifecycle::DynamicStorageView<Obj>::IsNull(
 }
 
 template <meta::IsNonConstObjectType Obj>
-template <lifecycle::StorageSemantics semantics>
-constexpr lifecycle::StorageView<semantics, Obj>
+template <lifecycle::StorageSemantics to_semantics>
+constexpr decltype(auto) lifecycle::DynamicStorageView<Obj>::GetRef(
+    this DynamicStorageView const& self) {
+    ZETA_Core_DebugUtils_Diag_PromiseAssert(
+        (IsStorageSemanticsConvertible)(self.semantics, to_semantics));
+
+    if constexpr (to_semantics == StorageSemantics::DestructingObjToMem) {
+        return static_cast<Obj&&>(*self.ptr);
+    } else if constexpr (to_semantics == StorageSemantics::LeftObj) {
+        return static_cast<Obj&>(*self.ptr);
+    } else if constexpr (to_semantics == StorageSemantics::ConstLeftObj) {
+        return static_cast<Obj const&>(*self.ptr);
+    } else if constexpr (to_semantics == StorageSemantics::RightObj) {
+        return static_cast<Obj&&>(*self.ptr);
+    } else if constexpr (to_semantics == StorageSemantics::ConstRightObj) {
+        return static_cast<Obj const&&>(*self.ptr);
+    } else {
+        static_assert(false);
+    }
+}
+
+template <meta::IsNonConstObjectType Obj>
+template <lifecycle::StorageSemantics to_semantics>
+constexpr lifecycle::StorageView<to_semantics, Obj>
 lifecycle::DynamicStorageView<Obj>::ToStatic(
     this DynamicStorageView const& self) {
     self.AssertIsValid();
 
     ZETA_Core_DebugUtils_Diag_PromiseAssert(
-        (IsStorageSemanticsConvertible)(self.semantics, semantics));
+        (IsStorageSemanticsConvertible)(self.semantics, to_semantics));
 
-    if constexpr (semantics == lifecycle::StorageSemantics::Null) {
+    if constexpr (to_semantics == lifecycle::StorageSemantics::Null) {
         return {};
     } else {
         return { self.ptr };

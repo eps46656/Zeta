@@ -17,6 +17,8 @@ struct Cursor {
 
     constexpr Cursor() = default;
 
+    constexpr Cursor(Cursor const& src_cursor) = default;
+
     constexpr Cursor(seq_cntr::CursorLimit const& src_cursor);
 
     constexpr operator seq_cntr::CursorLimit(this Cursor const& self);

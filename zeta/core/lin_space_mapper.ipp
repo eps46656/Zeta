@@ -37,7 +37,7 @@ constexpr lin_space_mapper::Seg<Integral>::Seg()
           this,
           sizeof(Seg),
           {
-              ZETA_Core_DebugUtils_LifecycleSanity_ObjHook_FieldMember(n),
+              ZETA_Core_DebugUtils_LifecycleSanity_ObjHook_DeclareMember(n),
           },
       },
 #endif
@@ -82,7 +82,7 @@ constexpr lin_space_mapper::Mapper<MapperTplArgList>::Mapper(
           this,
           sizeof(Mapper),
           {
-              ZETA_Core_DebugUtils_LifecycleSanity_ObjHook_FieldMember(
+              ZETA_Core_DebugUtils_LifecycleSanity_ObjHook_DeclareMember(
                   seg_alctr),
           },
       },

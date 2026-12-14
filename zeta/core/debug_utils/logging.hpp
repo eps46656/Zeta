@@ -46,11 +46,6 @@ constexpr size_t var_log_name_pretty_len{ 48 };
 template <typename T>
 constexpr std::string GetTypeStr();
 
-enum struct LogType : unsigned char {
-    TimePos = 0,
-    Var     = 1,
-};
-
 struct TimePosLog {
     std::chrono::system_clock::time_point time;
 

@@ -15,6 +15,12 @@ ZETA_Core_ClangdPreambleBarrier;
 
 namespace zeta::core {
 
+namespace basic_llist_node::detail {
+
+constexpr unsigned long long lifecycle_sanity_token_{ 0x2DA4B596CB2D8370 };
+
+}
+
 template <NodeTplParamList>
 constexpr basic_llist_node::Node<NodeTplArgList>::Node()
 #if ZETA_Core_DebugEnable
@@ -22,9 +28,10 @@ constexpr basic_llist_node::Node<NodeTplArgList>::Node()
           this,
           sizeof(*this),
           {
-              ZETA_Core_DebugUtils_LifecycleSanity_ObjHook_FieldMember(l),
-              ZETA_Core_DebugUtils_LifecycleSanity_ObjHook_FieldMember(r),
+              ZETA_Core_DebugUtils_LifecycleSanity_ObjHook_DeclareMember(l),
+              ZETA_Core_DebugUtils_LifecycleSanity_ObjHook_DeclareMember(r),
           },
+          detail::lifecycle_sanity_token_,
       }
 #endif
 {
@@ -39,8 +46,6 @@ constexpr basic_llist_node::Node<NodeTplArgList>::Node()
     } else {
         this->r.SetPtr(alignof(Node), this, this);
     }
-
-    ZETA_Core_DebugUtils_Diag_LogCurPos();
 }
 
 template <NodeTplParamList>

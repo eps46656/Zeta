@@ -8,6 +8,7 @@
 #include <zeta/core/mem_ops.ipp>
 #include <zeta/core/meta.hpp>
 #include <zeta/core/pair.hpp>
+#include <zeta/core/ptr_utils.ipp>
 #include <zeta/core/reduce.ipp>
 #include <zeta/core/utils.hpp>
 
@@ -51,38 +52,6 @@ pair::Pair<Node*, size_t> utils::GetMostLink(Node* n,
         if (n_nxt == nullptr) { return { n, i }; }
         n = n_nxt;
     }
-}
-
-template <typename T>
-constexpr T* utils::PtrInc(T* ptr, size_t shift) {
-    return reinterpret_cast<T*>(
-        reinterpret_cast<
-            meta::ConditionalAddConst<meta::IsConstType<T>, char>*>(ptr) +
-        shift);
-}
-
-template <typename T>
-constexpr T* utils::PtrInc(T* ptr, ptrdiff_t shift) {
-    return reinterpret_cast<T*>(
-        reinterpret_cast<
-            meta::ConditionalAddConst<meta::IsConstType<T>, char>*>(ptr) +
-        shift);
-}
-
-template <typename T>
-constexpr T* utils::PtrDec(T* ptr, size_t shift) {
-    return reinterpret_cast<T*>(
-        reinterpret_cast<
-            meta::ConditionalAddConst<meta::IsConstType<T>, char>*>(ptr) -
-        shift);
-}
-
-template <typename T>
-constexpr T* utils::PtrDec(T* ptr, ptrdiff_t shift) {
-    return reinterpret_cast<T*>(
-        reinterpret_cast<
-            meta::ConditionalAddConst<meta::IsConstType<T>, char>*>(ptr) -
-        shift);
 }
 
 namespace utils::detail {
@@ -318,8 +287,9 @@ constexpr void utils::DisjointLinSeqTransfer(DstStorageView dst,
         cnt = 1;
     }
 
-    for (; 0 < cnt--; dst.ptr = (PtrInc)(dst.ptr, dst_elem_stride),
-                      src.ptr = (PtrInc)(src.ptr, src_elem_stride)) {
+    for (; 0 < cnt--;
+         dst.ptr = ptr_utils::PtrByteInc(dst.ptr, dst_elem_stride),
+         src.ptr = ptr_utils::PtrByteInc(src.ptr, src_elem_stride)) {
         lifecycle::StorageTransfer(dst, src);
     }
 }

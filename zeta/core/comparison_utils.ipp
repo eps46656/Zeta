@@ -8,6 +8,7 @@
 #include <zeta/core/integral_math.ipp>
 #include <zeta/core/lin_seq_utils.ipp>
 #include <zeta/core/meta.hpp>
+#include <zeta/core/ptr_utils.ipp>
 #include <zeta/core/reduce.ipp>
 
 namespace zeta::core {
@@ -159,8 +160,9 @@ constexpr decltype(auto) comparison_utils::LinObjSeqLexCompare(
 
     if (a_elem_stride == 0 && b_elem_stride == 0 && 0 < cnt) { cnt = 1; }
 
-    for (size_t i{ cnt }; 0 < i--; a = utils::PtrInc(a, a_elem_stride),
-                                   b = utils::PtrInc(b, b_elem_stride)) {
+    for (size_t i{ cnt }; 0 < i--;
+         a = ptr_utils::PtrByteInc(a, a_elem_stride),
+         b = ptr_utils::PtrByteInc(b, b_elem_stride)) {
         comparison::Ordering cmp{ comparison::Compare(
             cmptr, comparison::OpTags::Order{}, *a, *b) };
 

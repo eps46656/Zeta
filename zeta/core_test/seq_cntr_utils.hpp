@@ -18,33 +18,34 @@
 namespace zeta::core_test::seq_cntr_utils {
 
 template <typename Elem>
-constexpr size_t GetRandomStride(size_t elem_size) {
+constexpr size_t GenRandomStride(random::RandomContext& random_context,
+                                 size_t elem_size) {
     ZETA_Core_DebugUtils_Diag_PromiseAssert(1 <= elem_size);
 
-    return elem_size +
-           random::GenUniformRandomInt<size_t>(
-               0, std::max<size_t>(2, elem_size * 2 / alignof(Elem))) *
-               alignof(Elem);
+    return elem_size + random::GenUniformRandomInt<size_t>(
+                           random_context, 0,
+                           std::max<size_t>(2, elem_size * 2 / alignof(Elem))) *
+                           alignof(Elem);
 }
 
-constexpr auto& GetSanitizeFuncs() {
+constexpr auto& GetSanityCheckFuncs() {
     static std::unordered_map<void const*, void (*)(void const* sc)> instance;
     return instance;
 }
 
-constexpr void AddSanitizeFunc(void const* sc,
-                               void (*Sanitize)(void const* sc)) {
-    auto& map{ (GetSanitizeFuncs)() };
+constexpr void AddSanityCheckFunc(void const* sc,
+                                  void (*SanityCheck)(void const* sc)) {
+    auto& map{ (GetSanityCheckFuncs)() };
 
-    auto iter{ map.insert({ sc, Sanitize }).first };
+    auto iter{ map.insert({ sc, SanityCheck }).first };
 
-    ZETA_Core_DebugUtils_Diag_PromiseAssert(iter->second == Sanitize);
+    ZETA_Core_DebugUtils_Diag_PromiseAssert(iter->second == SanityCheck);
 }
 
-constexpr void Sanitize(void const* sc) {
+constexpr void SanityCheck(void const* sc) {
     if (sc == nullptr) { return; }
 
-    auto& map{ (GetSanitizeFuncs)() };
+    auto& map{ (GetSanityCheckFuncs)() };
 
     auto iter{ map.find(sc) };
 
@@ -55,8 +56,8 @@ constexpr void Sanitize(void const* sc) {
 }
 
 template <typename Elem>
-constexpr void Sanitize(core::poly_seq_cntr::Cntr<Elem> const* sc) {
-    (Sanitize)(sc->target_cntr);
+constexpr void SanityCheck(core::poly_seq_cntr::Cntr<Elem> const* sc) {
+    (SanityCheck)(sc->target_cntr);
 }
 
 constexpr auto& GetDestroyFuncs() {
@@ -69,6 +70,8 @@ constexpr void AddDestroyFunc(void* sc, void (*Destroy)(void* sc)) {
 
     auto iter{ map.insert({ sc, Destroy }).first };
 
+    ZETA_Core_DebugUtils_Diag_LogVar(sc);
+
     ZETA_Core_DebugUtils_Diag_PromiseAssert(iter->second == Destroy);
 }
 
@@ -78,6 +81,8 @@ constexpr void Destroy(void* sc) {
     auto& map{ (GetDestroyFuncs)() };
 
     auto iter{ map.find(sc) };
+
+    ZETA_Core_DebugUtils_Diag_LogVar(sc);
 
     ZETA_Core_DebugUtils_Diag_PromiseAssert(iter != map.end());
     ZETA_Core_DebugUtils_Diag_PromiseAssert(iter->second != nullptr);
@@ -119,11 +124,39 @@ struct RollHashAcceptor {
                 }
             }
 
-            src.ptr = zeta::core::utils::PtrInc(src.ptr, elem_stride);
+            src.ptr = zeta::core::ptr_utils::PtrByteInc(src.ptr, elem_stride);
         }
 
         if (elem_stride == 0) {
             zeta::core::lifecycle::InvokeDestructor(*src.ptr);
+        }
+
+        return cnt;
+    }
+};
+
+template <typename Elem>
+struct RandomProvider {
+    random::RandomContext& random_context;
+
+    static constexpr bool IsEnd(zeta::core::seq_endpoint::provider::Tag) {
+        return false;
+    }
+
+    template <zeta::core::lifecycle::IsDstStorageView DstStorageView>
+    constexpr size_t Transfer(this RandomProvider& self,
+                              zeta::core::seq_endpoint::provider::Tag,
+                              DstStorageView dst, ptrdiff_t elem_stride,
+                              size_t cnt) {
+        zeta::core::lin_seq_utils::Check(dst.ptr, elem_stride, cnt);
+
+        for (size_t i{ 0 }; i < cnt; ++i) {
+            Elem elem{ random::GenRandom<Elem>(self.random_context) };
+
+            core::lifecycle::StorageTransfer(
+                dst, zeta::core::lifecycle::RightObjView<Elem>{ &elem });
+
+            dst.ptr = zeta::core::ptr_utils::PtrByteInc(dst.ptr, elem_stride);
         }
 
         return cnt;
@@ -170,9 +203,14 @@ constexpr size_t MirrorGetElemCnt(SeqCntrInst0* sc0, SeqCntrInst1* sc1,
 }
 
 template <typename SeqCntr, core::lifecycle::IsDstStorageView DstStorageView>
-constexpr void Read_(SeqCntr* sc, size_t idx, size_t cnt, DstStorageView dst,
+constexpr void Read_(random::RandomContext& random_context, SeqCntr* sc,
+                     size_t idx, size_t cnt, DstStorageView dst,
                      size_t dst_stride) {
-    core::seq_cntr::CursorLimit pos_cursor;
+    using Cursor = core::meta::GetTypeWrapperType<
+        decltype(core::seq_cntr::GetCursorType<
+                 core::meta::RemoveConstReference<SeqCntr>>())>;
+
+    Cursor pos_cursor;
 
     size_t size{ core::seq_cntr::GetElemCnt(*sc) };
 
@@ -180,19 +218,19 @@ constexpr void Read_(SeqCntr* sc, size_t idx, size_t cnt, DstStorageView dst,
 
     core::seq_cntr::Refer(*sc, idx, &pos_cursor, nullptr);
 
-    (Sanitize)(sc);
+    (SanityCheck)(sc);
 
     ZETA_Core_DebugUtils_Diag_PromiseAssert(
         core::seq_cntr::GetCursorIdx(*sc, &pos_cursor) == idx);
 
-    (Sanitize)(sc);
+    (SanityCheck)(sc);
 
-    core::seq_cntr::CursorLimit fallback_dst_cursor;
+    Cursor fallback_dst_cursor;
 
-    core::seq_cntr::CursorLimit* dst_cursor{
-        random::GenUniformRandomInt<int>(0, 1) == 0 ? &pos_cursor
-                                                    : &fallback_dst_cursor
-    };
+    Cursor* dst_cursor{ random::GenUniformRandomInt<int>(random_context, 0,
+                                                         1) == 0
+                            ? &pos_cursor
+                            : &fallback_dst_cursor };
 
     core::lin_seq_endpoint::acceptor::Acceptor<DstStorageView> mem_reader{
         .data{ dst },
@@ -202,7 +240,7 @@ constexpr void Read_(SeqCntr* sc, size_t idx, size_t cnt, DstStorageView dst,
 
     core::seq_cntr::Read(*sc, &pos_cursor, cnt, mem_reader, dst_cursor);
 
-    (Sanitize)(sc);
+    (SanityCheck)(sc);
 
     if (&pos_cursor != dst_cursor) {
         ZETA_Core_DebugUtils_Diag_PromiseAssert(
@@ -212,11 +250,12 @@ constexpr void Read_(SeqCntr* sc, size_t idx, size_t cnt, DstStorageView dst,
     ZETA_Core_DebugUtils_Diag_PromiseAssert(
         core::seq_cntr::GetCursorIdx(*sc, dst_cursor) == idx + cnt);
 
-    (Sanitize)(sc);
+    (SanityCheck)(sc);
 }
 
 template <typename SeqCntr, core::lifecycle::IsDstStorageView DstStorageView>
-constexpr void Read(SeqCntr* sc, size_t idx, size_t cnt, DstStorageView dst,
+constexpr void Read(random::RandomContext& random_context, SeqCntr* sc,
+                    size_t idx, size_t cnt, DstStorageView dst,
                     size_t dst_stride) {
     size_t elem_cnt{ core::seq_cntr::GetElemCnt(*sc) };
 
@@ -226,46 +265,52 @@ constexpr void Read(SeqCntr* sc, size_t idx, size_t cnt, DstStorageView dst,
     size_t cnt_b{ cnt - cnt_a };
 
     if (0 < cnt_a) {
-        (Read_)(sc, idx, cnt_a, dst, dst_stride);
+        (Read_)(random_context, sc, idx, cnt_a, dst, dst_stride);
 
-        dst.ptr = core::utils::PtrInc(dst.ptr, dst_stride * cnt_a);
+        dst.ptr = core::ptr_utils::PtrByteInc(dst.ptr, dst_stride * cnt_a);
         idx     = (idx + cnt_a) % elem_cnt;
     }
 
-    if (0 < cnt_b) { (Read_)(sc, 0, cnt_b, dst, dst_stride); }
+    if (0 < cnt_b) { (Read_)(random_context, sc, 0, cnt_b, dst, dst_stride); }
 }
 
 template <typename SeqCntr, core::lifecycle::IsSrcStorageView SrcStorageView>
-constexpr void Write_(SeqCntr* sc, size_t idx, size_t cnt, SrcStorageView src,
+constexpr void Write_(random::RandomContext& random_context, SeqCntr* sc,
+                      size_t idx, size_t cnt, SrcStorageView src,
                       size_t src_stride) {
     using Elem = core::meta::GetTypeWrapperType<
-        decltype(core::seq_cntr::GetElemType<SeqCntr>())>;
+        decltype(core::seq_cntr::GetElemType<
+                 core::meta::RemoveConstReference<SeqCntr>>())>;
+
+    using Cursor = core::meta::GetTypeWrapperType<
+        decltype(core::seq_cntr::GetCursorType<
+                 core::meta::RemoveConstReference<SeqCntr>>())>;
 
     constexpr size_t elem_size{ sizeof(Elem) };
 
-    core::seq_cntr::CursorLimit pos_cursor;
+    Cursor pos_cursor;
 
     size_t elem_cnt{ core::seq_cntr::GetElemCnt(*sc) };
 
-    (Sanitize)(sc);
+    (SanityCheck)(sc);
 
     ZETA_Core_DebugUtils_Diag_PromiseAssert(cnt <= elem_cnt);
 
     core::seq_cntr::Refer(*sc, idx, &pos_cursor, nullptr);
 
-    (Sanitize)(sc);
+    (SanityCheck)(sc);
 
     ZETA_Core_DebugUtils_Diag_PromiseAssert(
         core::seq_cntr::GetCursorIdx(*sc, &pos_cursor) == idx);
 
-    (Sanitize)(sc);
+    (SanityCheck)(sc);
 
-    core::seq_cntr::CursorLimit fallback_dst_cursor;
+    Cursor fallback_dst_cursor;
 
-    core::seq_cntr::CursorLimit* dst_cursor{
-        random::GenUniformRandomInt<int>(0, 1) == 0 ? &pos_cursor
-                                                    : &fallback_dst_cursor
-    };
+    Cursor* dst_cursor{ random::GenUniformRandomInt<int>(random_context, 0,
+                                                         1) == 0
+                            ? &pos_cursor
+                            : &fallback_dst_cursor };
 
     core::seq_cntr::Write(
         *sc, &pos_cursor, cnt,
@@ -276,7 +321,7 @@ constexpr void Write_(SeqCntr* sc, size_t idx, size_t cnt, SrcStorageView src,
         },
         dst_cursor);
 
-    (Sanitize)(sc);
+    (SanityCheck)(sc);
 
     ZETA_Core_DebugUtils_Diag_PromiseAssert(core::seq_cntr::GetElemCnt(*sc) ==
                                             elem_cnt);
@@ -285,19 +330,19 @@ constexpr void Write_(SeqCntr* sc, size_t idx, size_t cnt, SrcStorageView src,
         ZETA_Core_DebugUtils_Diag_PromiseAssert(
             core::seq_cntr::GetCursorIdx(*sc, &pos_cursor) == idx);
 
-        (Sanitize)(sc);
+        (SanityCheck)(sc);
     }
 
     ZETA_Core_DebugUtils_Diag_PromiseAssert(
         core::seq_cntr::GetCursorIdx(*sc, dst_cursor) == idx + cnt);
 
-    (Sanitize)(sc);
+    (SanityCheck)(sc);
 
     Elem* buffer{ cnt == 0 ? nullptr
                            : core::debug_utils::memory::Malloc<Elem>(
                                  src_stride * (cnt - 1) + elem_size) };
 
-    (Read)(sc, idx, cnt,
+    (Read)(random_context, sc, idx, cnt,
            core::lifecycle::ConstructingMemToObjView<Elem>{ buffer },
            src_stride);
 
@@ -313,7 +358,8 @@ constexpr void Write_(SeqCntr* sc, size_t idx, size_t cnt, SrcStorageView src,
 }
 
 template <typename SeqCntr, core::lifecycle::IsSrcStorageView SrcStorageView>
-constexpr void Write(SeqCntr* sc, size_t idx, size_t cnt, SrcStorageView src,
+constexpr void Write(random::RandomContext& random_context, SeqCntr* sc,
+                     size_t idx, size_t cnt, SrcStorageView src,
                      size_t src_stride) {
     size_t elem_cnt{ core::seq_cntr::GetElemCnt(*sc) };
 
@@ -323,26 +369,28 @@ constexpr void Write(SeqCntr* sc, size_t idx, size_t cnt, SrcStorageView src,
     size_t cnt_b{ cnt - cnt_a };
 
     if (0 < cnt_a) {
-        (Write_)(sc, idx, cnt_a, src, src_stride);
+        (Write_)(random_context, sc, idx, cnt_a, src, src_stride);
 
-        src.ptr = core::utils::PtrInc(src.ptr, src_stride * cnt_a);
+        src.ptr = core::ptr_utils::PtrByteInc(src.ptr, src_stride * cnt_a);
         idx     = (idx + cnt_a) % elem_cnt;
     }
 
-    if (0 < cnt_b) { (Write_)(sc, 0, cnt_b, src, src_stride); }
+    if (0 < cnt_b) { (Write_)(random_context, sc, 0, cnt_b, src, src_stride); }
 }
 
 template <typename SeqCntr, core::lifecycle::IsSrcStorageView SrcStorageView>
-constexpr void PushL(SeqCntr* sc, size_t cnt, SrcStorageView src,
-                     size_t src_stride) {
+constexpr void PushL(random::RandomContext& random_context, SeqCntr* sc,
+                     size_t cnt, SrcStorageView src, size_t src_stride) {
     using Cursor = core::meta::GetTypeWrapperType<
         decltype(core::seq_cntr::GetCursorType<
                  core::meta::RemoveConstReference<SeqCntr>>())>;
 
     size_t old_elem_cnt{ core::seq_cntr::GetElemCnt(*sc) };
 
-    bool test_dst_beg_cursor{ random::GenUniformRandomInt<int>(0, 1) != 0 };
-    bool test_dst_end_cursor{ random::GenUniformRandomInt<int>(0, 1) != 0 };
+    bool test_dst_beg_cursor{ random::GenUniformRandomInt<int>(random_context,
+                                                               0, 1) != 0 };
+    bool test_dst_end_cursor{ random::GenUniformRandomInt<int>(random_context,
+                                                               0, 1) != 0 };
 
     Cursor dst_beg_cursor_storage;
     Cursor dst_end_cursor_storage;
@@ -361,7 +409,7 @@ constexpr void PushL(SeqCntr* sc, size_t cnt, SrcStorageView src,
         },
         dst_beg_cursor, dst_end_cursor);
 
-    (Sanitize)(sc);
+    (SanityCheck)(sc);
 
     ZETA_Core_DebugUtils_Diag_PromiseAssert(core::seq_cntr::GetElemCnt(*sc) ==
                                             old_elem_cnt + cnt);
@@ -384,16 +432,18 @@ constexpr void PushL(SeqCntr* sc, size_t cnt, SrcStorageView src,
 }
 
 template <typename SeqCntr, core::lifecycle::IsSrcStorageView SrcStorageView>
-constexpr void PushR(SeqCntr* sc, size_t cnt, SrcStorageView src,
-                     size_t src_stride) {
+constexpr void PushR(random::RandomContext& random_context, SeqCntr* sc,
+                     size_t cnt, SrcStorageView src, size_t src_stride) {
     using Cursor = core::meta::GetTypeWrapperType<
         decltype(core::seq_cntr::GetCursorType<
                  core::meta::RemoveConstReference<SeqCntr>>())>;
 
     size_t old_elem_cnt{ core::seq_cntr::GetElemCnt(*sc) };
 
-    bool test_dst_beg_cursor{ random::GenUniformRandomInt<int>(0, 1) != 0 };
-    bool test_dst_end_cursor{ random::GenUniformRandomInt<int>(0, 1) != 0 };
+    bool test_dst_beg_cursor{ random::GenUniformRandomInt<int>(random_context,
+                                                               0, 1) != 0 };
+    bool test_dst_end_cursor{ random::GenUniformRandomInt<int>(random_context,
+                                                               0, 1) != 0 };
 
     Cursor dst_beg_cursor_storage;
     Cursor dst_end_cursor_storage;
@@ -418,7 +468,7 @@ constexpr void PushR(SeqCntr* sc, size_t cnt, SrcStorageView src,
             dst_beg_cursor, dst_end_cursor);
     }
 
-    (Sanitize)(sc);
+    (SanityCheck)(sc);
 
     ZETA_Core_DebugUtils_Diag_PromiseAssert(core::seq_cntr::GetElemCnt(*sc) ==
                                             old_elem_cnt + cnt);
@@ -443,8 +493,8 @@ constexpr void PushR(SeqCntr* sc, size_t cnt, SrcStorageView src,
 
 template <typename SeqCntr,
           core::lifecycle::IsOptionalDstStorageView DstStorageView>
-constexpr void PopL(SeqCntr* sc, size_t cnt, DstStorageView dst,
-                    size_t dst_elem_stride) {
+constexpr void PopL(random::RandomContext& random_context, SeqCntr* sc,
+                    size_t cnt, DstStorageView dst, size_t dst_elem_stride) {
     using Cursor = core::meta::GetTypeWrapperType<
         decltype(core::seq_cntr::GetCursorType<
                  core::meta::RemoveConstReference<SeqCntr>>())>;
@@ -452,9 +502,10 @@ constexpr void PopL(SeqCntr* sc, size_t cnt, DstStorageView dst,
     ZETA_Core_DebugUtils_Diag_PromiseAssert(cnt <=
                                             core::seq_cntr::GetElemCnt(*sc));
 
-    (Sanitize)(sc);
+    (SanityCheck)(sc);
 
-    bool test_dst_cursor{ random::GenUniformRandomInt<int>(0, 1) == 0 };
+    bool test_dst_cursor{ random::GenUniformRandomInt<int>(random_context, 0,
+                                                           1) == 0 };
 
     Cursor dst_cursor_storage;
 
@@ -475,20 +526,20 @@ constexpr void PopL(SeqCntr* sc, size_t cnt, DstStorageView dst,
             dst_cursor);
     }
 
-    (Sanitize)(sc);
+    (SanityCheck)(sc);
 
     if (test_dst_cursor) {
         ZETA_Core_DebugUtils_Diag_PromiseAssert(
             core::seq_cntr::GetCursorIdx(*sc, dst_cursor) == 0);
     }
 
-    (Sanitize)(sc);
+    (SanityCheck)(sc);
 }
 
 template <typename SeqCntr,
           core::lifecycle::IsOptionalDstStorageView DstStorageView>
-constexpr void PopR(SeqCntr* sc, size_t cnt, DstStorageView dst,
-                    size_t dst_elem_stride) {
+constexpr void PopR(random::RandomContext& random_context, SeqCntr* sc,
+                    size_t cnt, DstStorageView dst, size_t dst_elem_stride) {
     using Cursor = core::meta::GetTypeWrapperType<
         decltype(core::seq_cntr::GetCursorType<
                  core::meta::RemoveConstReference<SeqCntr>>())>;
@@ -496,9 +547,10 @@ constexpr void PopR(SeqCntr* sc, size_t cnt, DstStorageView dst,
     ZETA_Core_DebugUtils_Diag_PromiseAssert(cnt <=
                                             core::seq_cntr::GetElemCnt(*sc));
 
-    (Sanitize)(sc);
+    (SanityCheck)(sc);
 
-    bool test_dst_cursor{ random::GenUniformRandomInt<int>(0, 1) == 0 };
+    bool test_dst_cursor{ random::GenUniformRandomInt<int>(random_context, 0,
+                                                           1) == 0 };
 
     Cursor dst_cursor_storage;
 
@@ -521,7 +573,7 @@ constexpr void PopR(SeqCntr* sc, size_t cnt, DstStorageView dst,
             dst_cursor);
     }
 
-    (Sanitize)(sc);
+    (SanityCheck)(sc);
 
     if (test_dst_cursor) {
         ZETA_Core_DebugUtils_Diag_PromiseAssert(
@@ -529,28 +581,29 @@ constexpr void PopR(SeqCntr* sc, size_t cnt, DstStorageView dst,
             core::seq_cntr::GetElemCnt(*sc));
     }
 
-    (Sanitize)(sc);
+    (SanityCheck)(sc);
 }
 
 template <typename SeqCntr, typename Provider>
-constexpr void Insert(SeqCntr* sc, size_t idx, size_t cnt,
-                      Provider&& provider) {
+constexpr void Insert(random::RandomContext& random_context, SeqCntr* sc,
+                      size_t idx, size_t cnt, Provider&& provider) {
     using Cursor = core::meta::GetTypeWrapperType<
         decltype(core::seq_cntr::GetCursorType<
                  core::meta::RemoveConstReference<SeqCntr>>())>;
 
-    core::seq_cntr::CursorLimit pos_cursor;
+    Cursor pos_cursor;
 
     core::seq_cntr::Refer(*sc, idx, &pos_cursor, nullptr);
 
-    (Sanitize)(sc);
+    (SanityCheck)(sc);
 
     ZETA_Core_DebugUtils_Diag_PromiseAssert(
         core::seq_cntr::GetCursorIdx(*sc, &pos_cursor) == idx);
 
-    (Sanitize)(sc);
+    (SanityCheck)(sc);
 
-    int test_dst_cursor{ random::GenUniformRandomInt<int>(0, 2) };
+    int test_dst_cursor{ random::GenUniformRandomInt<int>(random_context, 0,
+                                                          2) };
 
     /*
         0: dst_cursor is nullptr
@@ -573,25 +626,25 @@ constexpr void Insert(SeqCntr* sc, size_t idx, size_t cnt,
     core::seq_cntr::Insert(*sc, &pos_cursor, cnt,
                            core::meta::Forward<Provider>(provider), dst_cursor);
 
-    (Sanitize)(sc);
+    (SanityCheck)(sc);
 
     ZETA_Core_DebugUtils_Diag_PromiseAssert(core::seq_cntr::GetElemCnt(*sc) ==
                                             old_elem_cnt + cnt);
 
-    (Sanitize)(sc);
+    (SanityCheck)(sc);
 
     if (dst_cursor != &pos_cursor) {
         ZETA_Core_DebugUtils_Diag_PromiseAssert(
             core::seq_cntr::GetCursorIdx(*sc, &pos_cursor) == idx);
 
-        (Sanitize)(sc);
+        (SanityCheck)(sc);
     }
 
     if (dst_cursor != nullptr) {
         ZETA_Core_DebugUtils_Diag_PromiseAssert(
             core::seq_cntr::GetCursorIdx(*sc, dst_cursor) == idx + cnt);
 
-        (Sanitize)(sc);
+        (SanityCheck)(sc);
     }
 }
 
@@ -599,24 +652,28 @@ template <typename SeqCntr,
           core::lifecycle::IsOptionalDstStorageView DstStorageView>
 constexpr void Erase(SeqCntr* sc, size_t idx, size_t cnt, DstStorageView dst,
                      size_t dst_elem_stride) {
+    using Cursor = core::meta::GetTypeWrapperType<
+        decltype(core::seq_cntr::GetCursorType<
+                 core::meta::RemoveConstReference<SeqCntr>>())>;
+
     if (sc == nullptr) { return; }
 
-    (Sanitize)(sc);
+    (SanityCheck)(sc);
 
     size_t elem_cnt{ core::seq_cntr::GetElemCnt(*sc) };
 
     ZETA_Core_DebugUtils_Diag_PromiseAssert(cnt <= elem_cnt);
 
-    core::seq_cntr::CursorLimit pos_cursor;
+    Cursor pos_cursor;
 
     core::seq_cntr::Refer(*sc, idx, &pos_cursor, nullptr);
 
-    (Sanitize)(sc);
+    (SanityCheck)(sc);
 
     ZETA_Core_DebugUtils_Diag_PromiseAssert(
         core::seq_cntr::GetCursorIdx(*sc, &pos_cursor) == idx);
 
-    (Sanitize)(sc);
+    (SanityCheck)(sc);
 
     size_t origin_cnt{ cnt };
 
@@ -641,7 +698,7 @@ constexpr void Erase(SeqCntr* sc, size_t idx, size_t cnt, DstStorageView dst,
             dst.ptr = acceptor.data.ptr;
         }
 
-        (Sanitize)(sc);
+        (SanityCheck)(sc);
 
         ZETA_Core_DebugUtils_Diag_PromiseAssert(
             core::seq_cntr::GetElemCnt(*sc) == old_elem_cnt - cur_cnt);
@@ -652,16 +709,16 @@ constexpr void Erase(SeqCntr* sc, size_t idx, size_t cnt, DstStorageView dst,
     ZETA_Core_DebugUtils_Diag_PromiseAssert(core::seq_cntr::GetElemCnt(*sc) ==
                                             elem_cnt - cur_cnt);
 
-    (Sanitize)(sc);
+    (SanityCheck)(sc);
 
     ZETA_Core_DebugUtils_Diag_PromiseAssert(
         core::seq_cntr::GetCursorIdx(*sc, &pos_cursor) == idx);
 
-    (Sanitize)(sc);
+    (SanityCheck)(sc);
 
     core::seq_cntr::PeekL(*sc, &pos_cursor, nullptr);
 
-    (Sanitize)(sc);
+    (SanityCheck)(sc);
 
     ZETA_Core_DebugUtils_Diag_PromiseAssert(
         core::seq_cntr::GetCursorIdx(*sc, &pos_cursor) == 0);
@@ -687,7 +744,7 @@ constexpr void Erase(SeqCntr* sc, size_t idx, size_t cnt, DstStorageView dst,
             dst.ptr = acceptor.data.ptr;
         }
 
-        (Sanitize)(sc);
+        (SanityCheck)(sc);
 
         ZETA_Core_DebugUtils_Diag_PromiseAssert(
             core::seq_cntr::GetElemCnt(*sc) == old_elem_cnt - cur_cnt);
@@ -695,12 +752,17 @@ constexpr void Erase(SeqCntr* sc, size_t idx, size_t cnt, DstStorageView dst,
 }
 
 template <typename SeqCntr>
-constexpr void CheckCursor(SeqCntr* sc, size_t max_op_size) {
+constexpr void CheckCursor(random::RandomContext& random_context, SeqCntr* sc,
+                           size_t max_op_size) {
+    using Cursor = core::meta::GetTypeWrapperType<
+        decltype(core::seq_cntr::GetCursorType<
+                 core::meta::RemoveConstReference<SeqCntr>>())>;
+
     ZETA_Core_DebugUtils_Diag_PromiseAssert(sc != nullptr);
 
     size_t size{ core::seq_cntr::GetElemCnt(*sc) };
 
-    core::seq_cntr::CursorLimit cursor;
+    Cursor cursor;
 
     core::seq_cntr::GetLBCursor(*sc, &cursor);
 
@@ -720,15 +782,15 @@ constexpr void CheckCursor(SeqCntr* sc, size_t max_op_size) {
         core::seq_cntr::CursorStepL(*sc, &cursor);
     }
 
-    core::seq_cntr::CursorLimit cursor_a;
-    core::seq_cntr::CursorLimit cursor_b;
-    core::seq_cntr::CursorLimit cursor_c;
+    Cursor cursor_a;
+    Cursor cursor_b;
+    Cursor cursor_c;
 
     for (size_t i{ 0 }; i < max_op_size; ++i) {
         size_t idx_a{ static_cast<size_t>(
-            random::GenUniformRandomInt<long long>(-1, size)) };
+            random::GenUniformRandomInt<long long>(random_context, -1, size)) };
         size_t idx_b{ static_cast<size_t>(
-            random::GenUniformRandomInt<long long>(-1, size)) };
+            random::GenUniformRandomInt<long long>(random_context, -1, size)) };
 
         core::seq_cntr::Refer(*sc, idx_a, &cursor_a, nullptr);
         core::seq_cntr::Refer(*sc, idx_b, &cursor_b, nullptr);
@@ -791,8 +853,8 @@ constexpr size_t MirrorGetElemCnt(std::vector<SeqCntr*> const& scs) {
 
 template <typename SeqCntr>
 constexpr void MirrorRandomRead_(
-    SeqCntr* sc, size_t idx, size_t cnt, bool& read,
-    core::lifecycle::StorageLifeState& buffer_life_state_a,
+    random::RandomContext& random_context, SeqCntr* sc, size_t idx, size_t cnt,
+    bool& read, core::lifecycle::StorageLifeState& buffer_life_state_a,
     core::lifecycle::StorageLifeState& buffer_life_state_b,
     core::meta::GetTypeWrapperType<
         decltype(core::seq_cntr::GetElemType<SeqCntr>())>* buffer_a,
@@ -803,12 +865,12 @@ constexpr void MirrorRandomRead_(
         decltype(core::seq_cntr::GetElemType<SeqCntr>())>;
 
     if (buffer_life_state_b == core::lifecycle::StorageLifeState::Mem) {
-        (Read)(sc, idx, cnt,
+        (Read)(random_context, sc, idx, cnt,
                core::lifecycle::ConstructingMemToObjView<Elem>{ buffer_b },
                elem_stride_b);
     } else {
-        (Read)(sc, idx, cnt, core::lifecycle::LeftObjView<Elem>{ buffer_b },
-               elem_stride_b);
+        (Read)(random_context, sc, idx, cnt,
+               core::lifecycle::LeftObjView<Elem>{ buffer_b }, elem_stride_b);
     }
 
     buffer_life_state_b = core::lifecycle::StorageLifeState::Obj;
@@ -822,7 +884,7 @@ constexpr void MirrorRandomRead_(
     } else {
         read = true;
 
-        switch (random::GenUniformRandomInt<int>(0, 2)) {
+        switch (random::GenUniformRandomInt<int>(random_context, 0, 2)) {
         case 0:
             if (buffer_life_state_a == core::lifecycle::StorageLifeState::Mem) {
                 core::utils::DisjointLinSeqTransfer(
@@ -878,7 +940,8 @@ constexpr void MirrorRandomRead_(
 }
 
 template <typename... SeqCntrs>
-constexpr void MirrorRandomRead(size_t max_op_size, SeqCntrs*... scs) {
+constexpr void MirrorRandomRead(random::RandomContext& random_context,
+                                size_t max_op_size, SeqCntrs*... scs) {
     using Elem = core::meta::GetTypeWrapperType<decltype((
         MirrorGetElemType<SeqCntrs...>)())>;
 
@@ -886,12 +949,13 @@ constexpr void MirrorRandomRead(size_t max_op_size, SeqCntrs*... scs) {
 
     size_t elem_cnt{ (MirrorGetElemCnt)(scs...) };
 
-    size_t idx{ random::GenUniformRandomInt<size_t>(0, elem_cnt) };
+    size_t idx{ random::GenUniformRandomInt<size_t>(random_context, 0,
+                                                    elem_cnt) };
     size_t cnt{ random::GenUniformRandomInt<size_t>(
-        0, std::min(max_op_size, elem_cnt)) };
+        random_context, 0, std::min(max_op_size, elem_cnt)) };
 
-    size_t elem_stride_a{ (GetRandomStride<Elem>)(elem_size) };
-    size_t elem_stride_b{ (GetRandomStride<Elem>)(elem_size) };
+    size_t elem_stride_a{ (GenRandomStride<Elem>)(random_context, elem_size) };
+    size_t elem_stride_b{ (GenRandomStride<Elem>)(random_context, elem_size) };
 
     ZETA_Core_DebugUtils_Logging_ImmLogVar(elem_cnt);
     ZETA_Core_DebugUtils_Logging_ImmLogVar(idx);
@@ -910,13 +974,13 @@ constexpr void MirrorRandomRead(size_t max_op_size, SeqCntrs*... scs) {
     core::lifecycle::StorageLifeState buffer_life_state_a;
     core::lifecycle::StorageLifeState buffer_life_state_b;
 
-    switch (random::GenUniformRandomInt<int>(0, 1)) {
+    switch (random::GenUniformRandomInt<int>(random_context, 0, 1)) {
     case 0: buffer_life_state_a = core::lifecycle::StorageLifeState::Mem; break;
     case 1: buffer_life_state_a = core::lifecycle::StorageLifeState::Obj; break;
     default: ZETA_Core_DebugUtils_Diag_Unreachable();
     }
 
-    switch (random::GenUniformRandomInt<int>(0, 1)) {
+    switch (random::GenUniformRandomInt<int>(random_context, 0, 1)) {
     case 0: buffer_life_state_b = core::lifecycle::StorageLifeState::Mem; break;
     case 1: buffer_life_state_b = core::lifecycle::StorageLifeState::Obj; break;
     default: ZETA_Core_DebugUtils_Diag_Unreachable();
@@ -932,9 +996,9 @@ constexpr void MirrorRandomRead(size_t max_op_size, SeqCntrs*... scs) {
 
     bool read{ false };
 
-    ((MirrorRandomRead_)(scs, idx, cnt, read, buffer_life_state_a,
-                         buffer_life_state_b, buffer_a, buffer_b, elem_stride_a,
-                         elem_stride_b),
+    ((MirrorRandomRead_)(random_context, scs, idx, cnt, read,
+                         buffer_life_state_a, buffer_life_state_b, buffer_a,
+                         buffer_b, elem_stride_a, elem_stride_b),
      ...);
 
     if (buffer_life_state_a == core::lifecycle::StorageLifeState::Obj) {
@@ -951,7 +1015,7 @@ constexpr void MirrorRandomRead(size_t max_op_size, SeqCntrs*... scs) {
 
 template <typename SeqCntr>
 constexpr void MirrorRandomWrite_(
-    SeqCntr* sc, size_t idx, size_t cnt,
+    random::RandomContext& random_context, SeqCntr* sc, size_t idx, size_t cnt,
     core::meta::GetTypeWrapperType<
         decltype(core::seq_cntr::GetElemType<SeqCntr>())>* buffer_a,
     core::meta::GetTypeWrapperType<
@@ -960,8 +1024,8 @@ constexpr void MirrorRandomWrite_(
     using Elem = core::meta::GetTypeWrapperType<
         decltype(core::seq_cntr::GetElemType<SeqCntr>())>;
 
-    (Write)(sc, idx, cnt, core::lifecycle::ConstLeftObjView<Elem>{ buffer_a },
-            elem_stride);
+    (Write)(random_context, sc, idx, cnt,
+            core::lifecycle::ConstLeftObjView<Elem>{ buffer_a }, elem_stride);
 
     ZETA_Core_DebugUtils_Diag_PromiseAssert(
         core::comparison_utils::BasicLinObjSeqLexCompare(
@@ -971,7 +1035,8 @@ constexpr void MirrorRandomWrite_(
 }
 
 template <typename... SeqCntrs>
-constexpr void MirrorRandomWrite(size_t max_op_size, SeqCntrs*... scs) {
+constexpr void MirrorRandomWrite(random::RandomContext& random_context,
+                                 size_t max_op_size, SeqCntrs*... scs) {
     using Elem = core::meta::GetTypeWrapperType<decltype((
         MirrorGetElemType<SeqCntrs...>)())>;
 
@@ -979,11 +1044,12 @@ constexpr void MirrorRandomWrite(size_t max_op_size, SeqCntrs*... scs) {
 
     size_t elem_cnt{ (MirrorGetElemCnt)(scs...) };
 
-    size_t idx{ random::GenUniformRandomInt<size_t>(0, elem_cnt) };
+    size_t idx{ random::GenUniformRandomInt<size_t>(random_context, 0,
+                                                    elem_cnt) };
     size_t cnt{ random::GenUniformRandomInt<size_t>(
-        0, std::min(max_op_size, elem_cnt)) };
+        random_context, 0, std::min(max_op_size, elem_cnt)) };
 
-    size_t elem_stride{ (GetRandomStride<Elem>)(elem_size) };
+    size_t elem_stride{ (GenRandomStride<Elem>)(random_context, elem_size) };
 
     ZETA_Core_DebugUtils_Logging_ImmLogVar(elem_cnt);
     ZETA_Core_DebugUtils_Logging_ImmLogVar(idx);
@@ -997,7 +1063,8 @@ constexpr void MirrorRandomWrite(size_t max_op_size, SeqCntrs*... scs) {
                              : core::debug_utils::memory::Malloc<Elem>(
                                    elem_stride * (cnt - 1) + elem_size) };
 
-    random::GenRandomLinSeq(core::lifecycle::StorageLifeState::Mem, buffer_a,
+    random::GenRandomLinSeq(random_context,
+                            core::lifecycle::StorageLifeState::Mem, buffer_a,
                             elem_stride, cnt);
 
     core::utils::DisjointLinSeqTransfer(
@@ -1005,7 +1072,9 @@ constexpr void MirrorRandomWrite(size_t max_op_size, SeqCntrs*... scs) {
         core::lifecycle::ConstLeftObjView<Elem>{ buffer_a }, elem_stride,
         elem_stride, cnt);
 
-    ((MirrorRandomWrite_)(scs, idx, cnt, buffer_a, buffer_b, elem_stride), ...);
+    ((MirrorRandomWrite_)(random_context, scs, idx, cnt, buffer_a, buffer_b,
+                          elem_stride),
+     ...);
 
     core::lifecycle::InvokeLinSeqDestructor(buffer_a, elem_stride, cnt);
     core::lifecycle::InvokeLinSeqDestructor(buffer_b, elem_stride, cnt);
@@ -1016,7 +1085,7 @@ constexpr void MirrorRandomWrite(size_t max_op_size, SeqCntrs*... scs) {
 
 template <typename SeqCntr>
 constexpr void MirrorRandomPushL_(
-    SeqCntr* sc, size_t cnt,
+    random::RandomContext& random_context, SeqCntr* sc, size_t cnt,
     core::meta::GetTypeWrapperType<
         decltype(core::seq_cntr::GetElemType<SeqCntr>())>* buffer_a,
     core::meta::GetTypeWrapperType<
@@ -1025,8 +1094,8 @@ constexpr void MirrorRandomPushL_(
     using Elem = core::meta::GetTypeWrapperType<
         decltype(core::seq_cntr::GetElemType<SeqCntr>())>;
 
-    (PushL)(sc, cnt, core::lifecycle::ConstLeftObjView<Elem>{ buffer_a },
-            elem_stride);
+    (PushL)(random_context, sc, cnt,
+            core::lifecycle::ConstLeftObjView<Elem>{ buffer_a }, elem_stride);
 
     ZETA_Core_DebugUtils_Diag_PromiseAssert(
         core::comparison_utils::BasicLinObjSeqLexCompare(
@@ -1036,7 +1105,8 @@ constexpr void MirrorRandomPushL_(
 }
 
 template <typename... SeqCntrs>
-constexpr void MirrorRandomPushL(size_t max_op_size, SeqCntrs*... scs) {
+constexpr void MirrorRandomPushL(random::RandomContext& random_context,
+                                 size_t max_op_size, SeqCntrs*... scs) {
     using Elem = core::meta::GetTypeWrapperType<decltype((
         MirrorGetElemType<SeqCntrs...>)())>;
 
@@ -1044,9 +1114,10 @@ constexpr void MirrorRandomPushL(size_t max_op_size, SeqCntrs*... scs) {
 
     size_t elem_cnt{ (MirrorGetElemCnt)(scs...) };
 
-    size_t elem_stride{ (GetRandomStride<Elem>)(elem_size) };
+    size_t elem_stride{ (GenRandomStride<Elem>)(random_context, elem_size) };
 
-    size_t cnt{ random::GenUniformRandomInt<size_t>(0, max_op_size) };
+    size_t cnt{ random::GenUniformRandomInt<size_t>(random_context, 0,
+                                                    max_op_size) };
 
     ZETA_Core_DebugUtils_Logging_ImmLogVar(elem_cnt);
     ZETA_Core_DebugUtils_Logging_ImmLogVar(cnt);
@@ -1059,7 +1130,8 @@ constexpr void MirrorRandomPushL(size_t max_op_size, SeqCntrs*... scs) {
                              : core::debug_utils::memory::Malloc<Elem>(
                                    elem_stride * (cnt - 1) + elem_size) };
 
-    random::GenRandomLinSeq(core::lifecycle::StorageLifeState::Mem, buffer_a,
+    random::GenRandomLinSeq(random_context,
+                            core::lifecycle::StorageLifeState::Mem, buffer_a,
                             elem_stride, cnt);
 
     core::utils::DisjointLinSeqTransfer(
@@ -1067,7 +1139,9 @@ constexpr void MirrorRandomPushL(size_t max_op_size, SeqCntrs*... scs) {
         core::lifecycle::ConstLeftObjView<Elem>{ buffer_a }, elem_stride,
         elem_stride, cnt);
 
-    ((MirrorRandomPushL_)(scs, cnt, buffer_a, buffer_b, elem_stride), ...);
+    ((MirrorRandomPushL_)(random_context, scs, cnt, buffer_a, buffer_b,
+                          elem_stride),
+     ...);
 
     core::lifecycle::InvokeLinSeqDestructor(buffer_a, elem_stride, cnt);
     core::lifecycle::InvokeLinSeqDestructor(buffer_b, elem_stride, cnt);
@@ -1078,7 +1152,7 @@ constexpr void MirrorRandomPushL(size_t max_op_size, SeqCntrs*... scs) {
 
 template <typename SeqCntr>
 constexpr void MirrorRandomPushR_(
-    SeqCntr* sc, size_t cnt,
+    random::RandomContext& random_context, SeqCntr* sc, size_t cnt,
     core::meta::GetTypeWrapperType<
         decltype(core::seq_cntr::GetElemType<SeqCntr>())>* buffer_a,
     core::meta::GetTypeWrapperType<
@@ -1087,8 +1161,8 @@ constexpr void MirrorRandomPushR_(
     using Elem = core::meta::GetTypeWrapperType<
         decltype(core::seq_cntr::GetElemType<SeqCntr>())>;
 
-    (PushR)(sc, cnt, core::lifecycle::ConstLeftObjView<Elem>{ buffer_a },
-            elem_stride);
+    (PushR)(random_context, sc, cnt,
+            core::lifecycle::ConstLeftObjView<Elem>{ buffer_a }, elem_stride);
 
     ZETA_Core_DebugUtils_Diag_PromiseAssert(
         core::comparison_utils::BasicLinObjSeqLexCompare(
@@ -1098,7 +1172,8 @@ constexpr void MirrorRandomPushR_(
 }
 
 template <typename... SeqCntrs>
-constexpr void MirrorRandomPushR(size_t max_op_size, SeqCntrs*... scs) {
+constexpr void MirrorRandomPushR(random::RandomContext& random_context,
+                                 size_t max_op_size, SeqCntrs*... scs) {
     using Elem = core::meta::GetTypeWrapperType<decltype((
         MirrorGetElemType<SeqCntrs...>)())>;
 
@@ -1106,9 +1181,10 @@ constexpr void MirrorRandomPushR(size_t max_op_size, SeqCntrs*... scs) {
 
     size_t elem_cnt{ (MirrorGetElemCnt)(scs...) };
 
-    size_t cnt{ random::GenUniformRandomInt<size_t>(0, max_op_size) };
+    size_t cnt{ random::GenUniformRandomInt<size_t>(random_context, 0,
+                                                    max_op_size) };
 
-    size_t elem_stride{ (GetRandomStride<Elem>)(elem_size) };
+    size_t elem_stride{ (GenRandomStride<Elem>)(random_context, elem_size) };
 
     ZETA_Core_DebugUtils_Logging_ImmLogVar(elem_cnt);
     ZETA_Core_DebugUtils_Logging_ImmLogVar(cnt);
@@ -1121,7 +1197,8 @@ constexpr void MirrorRandomPushR(size_t max_op_size, SeqCntrs*... scs) {
                              : core::debug_utils::memory::Malloc<Elem>(
                                    elem_stride * (cnt - 1) + elem_size) };
 
-    random::GenRandomLinSeq(core::lifecycle::StorageLifeState::Mem, buffer_a,
+    random::GenRandomLinSeq(random_context,
+                            core::lifecycle::StorageLifeState::Mem, buffer_a,
                             elem_stride, cnt);
 
     core::utils::DisjointLinSeqTransfer(
@@ -1129,7 +1206,9 @@ constexpr void MirrorRandomPushR(size_t max_op_size, SeqCntrs*... scs) {
         core::lifecycle::ConstLeftObjView<Elem>{ buffer_a }, elem_stride,
         elem_stride, cnt);
 
-    ((MirrorRandomPushR_)(scs, cnt, buffer_a, buffer_b, elem_stride), ...);
+    ((MirrorRandomPushR_)(random_context, scs, cnt, buffer_a, buffer_b,
+                          elem_stride),
+     ...);
 
     core::lifecycle::InvokeLinSeqDestructor(buffer_a, elem_stride, cnt);
     core::lifecycle::InvokeLinSeqDestructor(buffer_b, elem_stride, cnt);
@@ -1140,8 +1219,8 @@ constexpr void MirrorRandomPushR(size_t max_op_size, SeqCntrs*... scs) {
 
 template <typename SeqCntr>
 constexpr void MirrorRandomPopL_(
-    size_t& sc_i, SeqCntr* sc, size_t cnt,
-    core::lifecycle::StorageLifeState& buffer_life_state_a,
+    random::RandomContext& random_context, size_t& sc_i, SeqCntr* sc,
+    size_t cnt, core::lifecycle::StorageLifeState& buffer_life_state_a,
     core::meta::GetTypeWrapperType<
         decltype(core::seq_cntr::GetElemType<SeqCntr>())>* buffer_a,
     size_t elem_stride_a,
@@ -1158,10 +1237,11 @@ constexpr void MirrorRandomPopL_(
         size_t cur_elem_stride{ sc_i == 0 ? elem_stride_a : elem_stride_b };
 
         if (cur_buffer == nullptr) {
-            (PopL)(sc, cnt, core::lifecycle::NullView<Elem>{}, cur_elem_stride);
+            (PopL)(random_context, sc, cnt, core::lifecycle::NullView<Elem>{},
+                   cur_elem_stride);
         } else {
             (PopL)(
-                sc, cnt,
+                random_context, sc, cnt,
                 core::lifecycle::ConstructingMemToObjView<Elem>{ cur_buffer },
                 cur_elem_stride);
         }
@@ -1174,9 +1254,11 @@ constexpr void MirrorRandomPopL_(
         size_t cur_elem_stride{ sc_i == 0 ? elem_stride_a : elem_stride_b };
 
         if (cur_buffer == nullptr) {
-            (PopL)(sc, cnt, core::lifecycle::NullView<Elem>{}, cur_elem_stride);
+            (PopL)(random_context, sc, cnt, core::lifecycle::NullView<Elem>{},
+                   cur_elem_stride);
         } else {
-            (PopL)(sc, cnt, core::lifecycle::LeftObjView<Elem>{ cur_buffer },
+            (PopL)(random_context, sc, cnt,
+                   core::lifecycle::LeftObjView<Elem>{ cur_buffer },
                    cur_elem_stride);
         }
 
@@ -1204,7 +1286,8 @@ constexpr void MirrorRandomPopL_(
 }
 
 template <typename... SeqCntrs>
-constexpr void MirrorRandomPopL(size_t max_op_size, SeqCntrs*... scs) {
+constexpr void MirrorRandomPopL(random::RandomContext& random_context,
+                                size_t max_op_size, SeqCntrs*... scs) {
     using Elem = core::meta::GetTypeWrapperType<decltype((
         MirrorGetElemType<SeqCntrs...>)())>;
 
@@ -1213,12 +1296,12 @@ constexpr void MirrorRandomPopL(size_t max_op_size, SeqCntrs*... scs) {
     size_t elem_cnt{ (MirrorGetElemCnt)(scs...) };
 
     size_t cnt{ random::GenUniformRandomInt<size_t>(
-        0, std::min(max_op_size, elem_cnt)) };
+        random_context, 0, std::min(max_op_size, elem_cnt)) };
 
-    bool read{ random::GenUniformRandomInt<int>(0, 1) == 0 };
+    bool read{ random::GenUniformRandomInt<int>(random_context, 0, 1) == 0 };
 
-    size_t elem_stride_a{ (GetRandomStride<Elem>)(elem_size) };
-    size_t elem_stride_b{ (GetRandomStride<Elem>)(elem_size) };
+    size_t elem_stride_a{ (GenRandomStride<Elem>)(random_context, elem_size) };
+    size_t elem_stride_b{ (GenRandomStride<Elem>)(random_context, elem_size) };
 
     ZETA_Core_DebugUtils_Logging_ImmLogVar(elem_cnt);
     ZETA_Core_DebugUtils_Logging_ImmLogVar(cnt);
@@ -1239,13 +1322,13 @@ constexpr void MirrorRandomPopL(size_t max_op_size, SeqCntrs*... scs) {
     core::lifecycle::StorageLifeState buffer_life_state_a;
     core::lifecycle::StorageLifeState buffer_life_state_b;
 
-    switch (random::GenUniformRandomInt<int>(0, 1)) {
+    switch (random::GenUniformRandomInt<int>(random_context, 0, 1)) {
     case 0: buffer_life_state_a = core::lifecycle::StorageLifeState::Mem; break;
     case 1: buffer_life_state_a = core::lifecycle::StorageLifeState::Obj; break;
     default: ZETA_Core_DebugUtils_Diag_Unreachable();
     }
 
-    switch (random::GenUniformRandomInt<int>(0, 1)) {
+    switch (random::GenUniformRandomInt<int>(random_context, 0, 1)) {
     case 0: buffer_life_state_b = core::lifecycle::StorageLifeState::Mem; break;
     case 1: buffer_life_state_b = core::lifecycle::StorageLifeState::Obj; break;
     default: ZETA_Core_DebugUtils_Diag_Unreachable();
@@ -1261,8 +1344,8 @@ constexpr void MirrorRandomPopL(size_t max_op_size, SeqCntrs*... scs) {
 
     size_t sc_i{ 0 };
 
-    ((MirrorRandomPopL_)(sc_i, scs, cnt, buffer_life_state_a, buffer_a,
-                         elem_stride_a, buffer_life_state_b, buffer_b,
+    ((MirrorRandomPopL_)(random_context, sc_i, scs, cnt, buffer_life_state_a,
+                         buffer_a, elem_stride_a, buffer_life_state_b, buffer_b,
                          elem_stride_b),
      ...);
 
@@ -1280,8 +1363,8 @@ constexpr void MirrorRandomPopL(size_t max_op_size, SeqCntrs*... scs) {
 
 template <typename SeqCntr>
 constexpr void MirrorRandomPopR_(
-    size_t& sc_i, SeqCntr* sc, size_t cnt,
-    core::lifecycle::StorageLifeState& buffer_life_state_a,
+    random::RandomContext& random_context, size_t& sc_i, SeqCntr* sc,
+    size_t cnt, core::lifecycle::StorageLifeState& buffer_life_state_a,
     core::meta::GetTypeWrapperType<
         decltype(core::seq_cntr::GetElemType<SeqCntr>())>* buffer_a,
     size_t elem_stride_a,
@@ -1298,10 +1381,11 @@ constexpr void MirrorRandomPopR_(
         size_t cur_elem_stride{ sc_i == 0 ? elem_stride_a : elem_stride_b };
 
         if (cur_buffer == nullptr) {
-            (PopR)(sc, cnt, core::lifecycle::NullView<Elem>{}, cur_elem_stride);
+            (PopR)(random_context, sc, cnt, core::lifecycle::NullView<Elem>{},
+                   cur_elem_stride);
         } else {
             (PopR)(
-                sc, cnt,
+                random_context, sc, cnt,
                 core::lifecycle::ConstructingMemToObjView<Elem>{ cur_buffer },
                 cur_elem_stride);
         }
@@ -1314,9 +1398,11 @@ constexpr void MirrorRandomPopR_(
         size_t cur_elem_stride{ sc_i == 0 ? elem_stride_a : elem_stride_b };
 
         if (cur_buffer == nullptr) {
-            (PopR)(sc, cnt, core::lifecycle::NullView<Elem>{}, cur_elem_stride);
+            (PopR)(random_context, sc, cnt, core::lifecycle::NullView<Elem>{},
+                   cur_elem_stride);
         } else {
-            (PopR)(sc, cnt, core::lifecycle::LeftObjView<Elem>{ cur_buffer },
+            (PopR)(random_context, sc, cnt,
+                   core::lifecycle::LeftObjView<Elem>{ cur_buffer },
                    cur_elem_stride);
         }
         break;
@@ -1343,7 +1429,8 @@ constexpr void MirrorRandomPopR_(
 }
 
 template <typename... SeqCntrs>
-constexpr void MirrorRandomPopR(size_t max_op_size, SeqCntrs*... scs) {
+constexpr void MirrorRandomPopR(random::RandomContext& random_context,
+                                size_t max_op_size, SeqCntrs*... scs) {
     using Elem = core::meta::GetTypeWrapperType<decltype((
         MirrorGetElemType<SeqCntrs...>)())>;
 
@@ -1352,12 +1439,12 @@ constexpr void MirrorRandomPopR(size_t max_op_size, SeqCntrs*... scs) {
     size_t elem_cnt{ (MirrorGetElemCnt)(scs...) };
 
     size_t cnt{ random::GenUniformRandomInt<size_t>(
-        0, std::min(max_op_size, elem_cnt)) };
+        random_context, 0, std::min(max_op_size, elem_cnt)) };
 
-    bool read{ random::GenUniformRandomInt<int>(0, 1) == 0 };
+    bool read{ random::GenUniformRandomInt<int>(random_context, 0, 1) == 0 };
 
-    size_t elem_stride_a{ (GetRandomStride<Elem>)(elem_size) };
-    size_t elem_stride_b{ (GetRandomStride<Elem>)(elem_size) };
+    size_t elem_stride_a{ (GenRandomStride<Elem>)(random_context, elem_size) };
+    size_t elem_stride_b{ (GenRandomStride<Elem>)(random_context, elem_size) };
 
     ZETA_Core_DebugUtils_Logging_ImmLogVar(elem_cnt);
     ZETA_Core_DebugUtils_Logging_ImmLogVar(cnt);
@@ -1378,13 +1465,13 @@ constexpr void MirrorRandomPopR(size_t max_op_size, SeqCntrs*... scs) {
     core::lifecycle::StorageLifeState buffer_life_state_a;
     core::lifecycle::StorageLifeState buffer_life_state_b;
 
-    switch (random::GenUniformRandomInt<int>(0, 1)) {
+    switch (random::GenUniformRandomInt<int>(random_context, 0, 1)) {
     case 0: buffer_life_state_a = core::lifecycle::StorageLifeState::Mem; break;
     case 1: buffer_life_state_a = core::lifecycle::StorageLifeState::Obj; break;
     default: ZETA_Core_DebugUtils_Diag_Unreachable();
     }
 
-    switch (random::GenUniformRandomInt<int>(0, 1)) {
+    switch (random::GenUniformRandomInt<int>(random_context, 0, 1)) {
     case 0: buffer_life_state_b = core::lifecycle::StorageLifeState::Mem; break;
     case 1: buffer_life_state_b = core::lifecycle::StorageLifeState::Obj; break;
     default: ZETA_Core_DebugUtils_Diag_Unreachable();
@@ -1402,8 +1489,8 @@ constexpr void MirrorRandomPopR(size_t max_op_size, SeqCntrs*... scs) {
 
     size_t sc_i{ 0 };
 
-    ((MirrorRandomPopR_)(sc_i, scs, cnt, buffer_life_state_a, buffer_a,
-                         elem_stride_a, buffer_life_state_b, buffer_b,
+    ((MirrorRandomPopR_)(random_context, sc_i, scs, cnt, buffer_life_state_a,
+                         buffer_a, elem_stride_a, buffer_life_state_b, buffer_b,
                          elem_stride_b),
      ...);
 
@@ -1422,7 +1509,7 @@ constexpr void MirrorRandomPopR(size_t max_op_size, SeqCntrs*... scs) {
 
 template <typename SeqCntr>
 constexpr void MirrorRandomInsert_(
-    SeqCntr* sc, size_t idx, size_t cnt,
+    random::RandomContext& random_context, SeqCntr* sc, size_t idx, size_t cnt,
     core::meta::GetTypeWrapperType<
         decltype(core::seq_cntr::GetElemType<SeqCntr>())>* buffer_a,
     core::meta::GetTypeWrapperType<
@@ -1431,7 +1518,7 @@ constexpr void MirrorRandomInsert_(
     using Elem = core::meta::GetTypeWrapperType<
         decltype(core::seq_cntr::GetElemType<SeqCntr>())>;
 
-    (Insert)(sc, idx, cnt,
+    (Insert)(random_context, sc, idx, cnt,
              core::lin_seq_endpoint::provider::Provider<
                  core::lifecycle::ConstLeftObjView<Elem>>{
                  .data{ buffer_b },
@@ -1447,7 +1534,8 @@ constexpr void MirrorRandomInsert_(
 }
 
 template <typename... SeqCntrs>
-constexpr void MirrorRandomInsert(size_t max_op_size, SeqCntrs*... scs) {
+constexpr void MirrorRandomInsert(random::RandomContext& random_context,
+                                  size_t max_op_size, SeqCntrs*... scs) {
     using Elem = core::meta::GetTypeWrapperType<decltype((
         MirrorGetElemType<SeqCntrs...>)())>;
 
@@ -1455,10 +1543,12 @@ constexpr void MirrorRandomInsert(size_t max_op_size, SeqCntrs*... scs) {
 
     size_t elem_cnt{ (MirrorGetElemCnt)(scs...) };
 
-    size_t idx{ random::GenUniformRandomInt<size_t>(0, elem_cnt) };
-    size_t cnt{ random::GenUniformRandomInt<size_t>(0, max_op_size) };
+    size_t idx{ random::GenUniformRandomInt<size_t>(random_context, 0,
+                                                    elem_cnt) };
+    size_t cnt{ random::GenUniformRandomInt<size_t>(random_context, 0,
+                                                    max_op_size) };
 
-    size_t elem_stride{ (GetRandomStride<Elem>)(elem_size) };
+    size_t elem_stride{ (GenRandomStride<Elem>)(random_context, elem_size) };
 
     ZETA_Core_DebugUtils_Logging_ImmLogVar(elem_cnt);
     ZETA_Core_DebugUtils_Logging_ImmLogVar(idx);
@@ -1472,7 +1562,8 @@ constexpr void MirrorRandomInsert(size_t max_op_size, SeqCntrs*... scs) {
                              : core::debug_utils::memory::Malloc<Elem>(
                                    elem_stride * (cnt - 1) + elem_size) };
 
-    random::GenRandomLinSeq(core::lifecycle::StorageLifeState::Mem, buffer_a,
+    random::GenRandomLinSeq(random_context,
+                            core::lifecycle::StorageLifeState::Mem, buffer_a,
                             elem_stride, cnt);
 
     core::utils::DisjointLinSeqTransfer(
@@ -1480,7 +1571,8 @@ constexpr void MirrorRandomInsert(size_t max_op_size, SeqCntrs*... scs) {
         core::lifecycle::ConstLeftObjView<Elem>{ buffer_a }, elem_stride,
         elem_stride, cnt);
 
-    ((MirrorRandomInsert_)(scs, idx, cnt, buffer_a, buffer_b, elem_stride),
+    ((MirrorRandomInsert_)(random_context, scs, idx, cnt, buffer_a, buffer_b,
+                           elem_stride),
      ...);
 
     core::lifecycle::InvokeLinSeqDestructor(buffer_a, elem_stride, cnt);
@@ -1555,7 +1647,8 @@ constexpr void MirrorRandomErase_(
 }
 
 template <typename... SeqCntrs>
-constexpr void MirrorRandomErase(size_t max_op_size, SeqCntrs*... scs) {
+constexpr void MirrorRandomErase(random::RandomContext& random_context,
+                                 size_t max_op_size, SeqCntrs*... scs) {
     using Elem = core::meta::GetTypeWrapperType<decltype((
         MirrorGetElemType<SeqCntrs...>)())>;
 
@@ -1563,14 +1656,15 @@ constexpr void MirrorRandomErase(size_t max_op_size, SeqCntrs*... scs) {
 
     size_t elem_cnt{ (MirrorGetElemCnt)(scs...) };
 
-    size_t idx{ random::GenUniformRandomInt<size_t>(0, elem_cnt) };
+    size_t idx{ random::GenUniformRandomInt<size_t>(random_context, 0,
+                                                    elem_cnt) };
     size_t cnt{ random::GenUniformRandomInt<size_t>(
-        0, std::min(max_op_size, elem_cnt)) };
+        random_context, 0, std::min(max_op_size, elem_cnt)) };
 
-    bool read{ random::GenUniformRandomInt<int>(0, 1) == 0 };
+    bool read{ random::GenUniformRandomInt<int>(random_context, 0, 1) == 0 };
 
-    size_t elem_stride_a{ (GetRandomStride<Elem>)(elem_size) };
-    size_t elem_stride_b{ (GetRandomStride<Elem>)(elem_size) };
+    size_t elem_stride_a{ (GenRandomStride<Elem>)(random_context, elem_size) };
+    size_t elem_stride_b{ (GenRandomStride<Elem>)(random_context, elem_size) };
 
     Elem* buffer_a{ !read || cnt == 0
                         ? nullptr
@@ -1585,13 +1679,13 @@ constexpr void MirrorRandomErase(size_t max_op_size, SeqCntrs*... scs) {
     core::lifecycle::StorageLifeState buffer_life_state_a;
     core::lifecycle::StorageLifeState buffer_life_state_b;
 
-    switch (random::GenUniformRandomInt<int>(0, 1)) {
+    switch (random::GenUniformRandomInt<int>(random_context, 0, 1)) {
     case 0: buffer_life_state_a = core::lifecycle::StorageLifeState::Mem; break;
     case 1: buffer_life_state_a = core::lifecycle::StorageLifeState::Obj; break;
     default: ZETA_Core_DebugUtils_Diag_Unreachable();
     }
 
-    switch (random::GenUniformRandomInt<int>(0, 1)) {
+    switch (random::GenUniformRandomInt<int>(random_context, 0, 1)) {
     case 0: buffer_life_state_b = core::lifecycle::StorageLifeState::Mem; break;
     case 1: buffer_life_state_b = core::lifecycle::StorageLifeState::Obj; break;
     default: ZETA_Core_DebugUtils_Diag_Unreachable();
@@ -1626,7 +1720,7 @@ constexpr void MirrorRandomErase(size_t max_op_size, SeqCntrs*... scs) {
 
 template <typename SeqCntr>
 constexpr void MirrorRandomInit_(
-    SeqCntr* sc, size_t elem_cnt,
+    random::RandomContext& random_context, SeqCntr* sc, size_t elem_cnt,
     core::meta::GetTypeWrapperType<
         decltype(core::seq_cntr::GetElemType<SeqCntr>())>* buffer_a,
     core::meta::GetTypeWrapperType<
@@ -1638,8 +1732,8 @@ constexpr void MirrorRandomInit_(
     (Erase)(sc, 0, core::seq_cntr::GetElemCnt(*sc),
             core::lifecycle::NullView<Elem>{}, 0);
 
-    (PushR)(sc, elem_cnt, core::lifecycle::ConstLeftObjView<Elem>{ buffer_b },
-            elem_stride);
+    (PushR)(random_context, sc, elem_cnt,
+            core::lifecycle::ConstLeftObjView<Elem>{ buffer_b }, elem_stride);
 
     ZETA_Core_DebugUtils_Diag_PromiseAssert(
         core::comparison_utils::BasicLinObjSeqLexCompare(
@@ -1649,13 +1743,14 @@ constexpr void MirrorRandomInit_(
 }
 
 template <typename... SeqCntrs>
-constexpr void MirrorRandomInit(size_t elem_cnt, SeqCntrs*... scs) {
+constexpr void MirrorRandomInit(random::RandomContext& random_context,
+                                size_t elem_cnt, SeqCntrs*... scs) {
     using Elem = core::meta::GetTypeWrapperType<decltype((
         MirrorGetElemType<SeqCntrs...>)())>;
 
     constexpr size_t elem_size{ sizeof(Elem) };
 
-    size_t stride{ (GetRandomStride<Elem>)(elem_size) };
+    size_t stride{ (GenRandomStride<Elem>)(random_context, elem_size) };
 
     ZETA_Core_DebugUtils_Logging_ImmLogVar(elem_size);
     ZETA_Core_DebugUtils_Logging_ImmLogVar(stride);
@@ -1668,7 +1763,8 @@ constexpr void MirrorRandomInit(size_t elem_cnt, SeqCntrs*... scs) {
                                   : core::debug_utils::memory::Malloc<Elem>(
                                         stride * (elem_cnt - 1) + elem_size) };
 
-    random::GenRandomLinSeq(core::lifecycle::StorageLifeState::Mem, buffer_a,
+    random::GenRandomLinSeq(random_context,
+                            core::lifecycle::StorageLifeState::Mem, buffer_a,
                             stride, elem_cnt);
 
     ZETA_Core_DebugUtils_Logging_ImmLogCurPos();
@@ -1680,7 +1776,9 @@ constexpr void MirrorRandomInit(size_t elem_cnt, SeqCntrs*... scs) {
 
     ZETA_Core_DebugUtils_Logging_ImmLogCurPos();
 
-    ((MirrorRandomInit_)(scs, elem_cnt, buffer_a, buffer_b, stride), ...);
+    ((MirrorRandomInit_)(random_context, scs, elem_cnt, buffer_a, buffer_b,
+                         stride),
+     ...);
 
     ZETA_Core_DebugUtils_Logging_ImmLogCurPos();
 
@@ -1699,13 +1797,21 @@ constexpr void MirrorCompare2_(SeqCntrA* sc_a, SeqCntrB* sc_b) {
     using ElemB = core::meta::GetTypeWrapperType<
         decltype(core::seq_cntr::GetElemType<SeqCntrB>())>;
 
+    using CursorA = core::meta::GetTypeWrapperType<
+        decltype(core::seq_cntr::GetCursorType<
+                 core::meta::RemoveConstReference<SeqCntrA>>())>;
+
+    using CursorB = core::meta::GetTypeWrapperType<
+        decltype(core::seq_cntr::GetCursorType<
+                 core::meta::RemoveConstReference<SeqCntrB>>())>;
+
     constexpr size_t elem_size_a{ sizeof(ElemA) };
     constexpr size_t elem_size_b{ sizeof(ElemB) };
 
     size_t elem_cnt{ (MirrorGetElemCnt)(sc_a, sc_b) };
 
-    core::seq_cntr::CursorLimit cursor_a;
-    core::seq_cntr::CursorLimit cursor_b;
+    CursorA cursor_a;
+    CursorB cursor_b;
 
     ElemA buffer_a;
     ElemB buffer_b;
@@ -1829,8 +1935,10 @@ enum Op : int {
     CURSOR_ADVANCE_R,
 };
 
-template <typename... SeqCntrs>
-void DoRandomOperations(size_t iter_cnt,  //
+template <typename Hook, typename... SeqCntrs>
+void DoRandomOperations(random::RandomContext& random_context,  //
+
+                        size_t iter_cnt,  //
 
                         size_t read_max_op_size,   //
                         size_t write_max_op_size,  //
@@ -1845,6 +1953,9 @@ void DoRandomOperations(size_t iter_cnt,  //
                         size_t cursor_step_r_max_op_size,  //
                         size_t cursor_advance_l_op_size,   //
                         size_t cursor_advance_r_op_size,   //
+
+                        Hook const& hook,  //
+
                         SeqCntrs*... scs) {
     ZETA_Core_Unused(cursor_step_l_max_op_size);
     ZETA_Core_Unused(cursor_step_r_max_op_size);
@@ -1872,55 +1983,58 @@ void DoRandomOperations(size_t iter_cnt,  //
     ZETA_Core_DebugUtils_Diag_PromiseAssert(!ops.empty());
 
     for (size_t iter_i{ 0 }; iter_i < iter_cnt; ++iter_i) {
-        switch (ops[random::GenUniformRandomInt<size_t>(0, ops.size() - 1)]) {
+        switch (ops[random::GenUniformRandomInt<size_t>(random_context, 0,
+                                                        ops.size() - 1)]) {
         case Op::READ:
             ZETA_Core_DebugUtils_Logging_ImmLogMsg("READ");
-            (MirrorRandomRead)(read_max_op_size, scs...);
+            (MirrorRandomRead)(random_context, read_max_op_size, scs...);
             break;
 
         case Op::WRITE:
             ZETA_Core_DebugUtils_Logging_ImmLogMsg("WRITE");
-            (MirrorRandomWrite)(write_max_op_size, scs...);
+            (MirrorRandomWrite)(random_context, write_max_op_size, scs...);
             break;
 
         case Op::PUSH_L:
             ZETA_Core_DebugUtils_Logging_ImmLogMsg("PUSH_L");
-            (MirrorRandomPushL)(push_l_max_op_size, scs...);
+            (MirrorRandomPushL)(random_context, push_l_max_op_size, scs...);
             break;
 
         case Op::PUSH_R:
             ZETA_Core_DebugUtils_Logging_ImmLogMsg("PUSH_R");
-            (MirrorRandomPushR)(push_r_max_op_size, scs...);
+            (MirrorRandomPushR)(random_context, push_r_max_op_size, scs...);
             break;
 
         case Op::POP_L:
             ZETA_Core_DebugUtils_Logging_ImmLogMsg("POP_L");
-            (MirrorRandomPopL)(pop_l_max_op_size, scs...);
+            (MirrorRandomPopL)(random_context, pop_l_max_op_size, scs...);
             break;
 
         case Op::POP_R:
             ZETA_Core_DebugUtils_Logging_ImmLogMsg("POP_R");
-            (MirrorRandomPopR)(pop_r_max_op_size, scs...);
+            (MirrorRandomPopR)(random_context, pop_r_max_op_size, scs...);
             break;
 
         case Op::INSERT:
             ZETA_Core_DebugUtils_Logging_ImmLogMsg("INSERT");
-            (MirrorRandomInsert)(insert_max_op_size, scs...);
+            (MirrorRandomInsert)(random_context, insert_max_op_size, scs...);
             break;
 
         case Op::ERASE:
             ZETA_Core_DebugUtils_Logging_ImmLogMsg("ERASE");
-            (MirrorRandomErase)(erase_max_op_size, scs...);
+            (MirrorRandomErase)(random_context, erase_max_op_size, scs...);
             break;
 
         default: ZETA_Core_DebugUtils_Diag_Unreachable();
         }
 
-        ((Sanitize)(scs), ...);
+        ((SanityCheck)(scs), ...);
 
-        ((CheckCursor)(scs, 16), ...);
+        ((CheckCursor)(random_context, scs, 16), ...);
 
         (MirrorCompare)(scs...);
+
+        hook();
     }
 }
 

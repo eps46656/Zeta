@@ -23,8 +23,8 @@ struct Node {
     ptr_utils::AugPtrTpl<Link, l_color_en> l;
     ptr_utils::AugPtrTpl<Link, r_color_en> r;
 
-    static constexpr bool IsRelLink{
-        ptr_utils::AugPtrTpl<Link, l_color_en>::IsRelLink
+    static constexpr bool is_rel_link{
+        ptr_utils::AugPtrTpl<Link, l_color_en>::is_rel_link
     };
 
     constexpr Node();

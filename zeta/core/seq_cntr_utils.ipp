@@ -238,6 +238,7 @@ constexpr void seq_cntr_utils::Transfer(DstCntrInstOrRef&& dst_cntr,
             FPopL;
         }
     } else {
+        seq_cntr::PeekL(dst_cntr, &dst_cursor, nullptr);
         seq_cntr::Write(dst_cntr, &dst_cursor, dst_elem_cnt, provider, nullptr);
     }
     // NOLINTEND(bugprone-branch-clone)

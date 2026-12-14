@@ -8,9 +8,11 @@ namespace zeta::core::debug_utils {
 
 namespace memory::detail {
 
+constexpr unsigned long long lifecycle_sanity_token_{ 0xA6C6356562D8D46C };
+
 inline mem_recording::MemRecorder records_;
 
-}
+}  // namespace memory::detail
 
 template <typename T>
 constexpr T* memory::Malloc(size_t size) {
@@ -22,7 +24,10 @@ constexpr T* memory::Malloc(size_t size) {
 
     detail::records_.Add(ptr, size);
 
-    lifecycle_sanity::region_server.DeclareMem(ptr, size);
+    lifecycle_sanity::region_server.DeclareMem(ptr, size,
+                                               detail::lifecycle_sanity_token_);
+
+    std::memset(ptr, 0xAA, size);
 
     return static_cast<T*>(ptr);
 }
@@ -34,8 +39,8 @@ constexpr void memory::Free(void* ptr) {
 
     ZETA_Core_DebugUtils_Diag_PromiseAssert(0 < size);
 
-    zeta::core::debug_utils::lifecycle_sanity::region_server.UndeclareMem(ptr,
-                                                                          size);
+    zeta::core::debug_utils::lifecycle_sanity::region_server.UndeclareMem(
+        ptr, size, detail::lifecycle_sanity_token_);
 
     detail::records_.Remove(ptr);
 

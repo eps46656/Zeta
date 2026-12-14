@@ -43,7 +43,7 @@ constexpr size_t acceptor::BasicAcceptor::Transfer(Tag, SrcStorageView src,
                   lifecycle::StorageSemantics::DestructingObjToMem) {
         if (0 < cnt) {
             for (size_t i{ src_elem_stride == 0 ? 1 : cnt }; 0 < i--;
-                 src.ptr = utils::PtrInc(src.ptr, src_elem_stride)) {
+                 src.ptr = ptr_utils::PtrByteInc(src.ptr, src_elem_stride)) {
                 lifecycle::InvokeDestructor(*src.ptr);
             }
         }
@@ -90,7 +90,7 @@ constexpr size_t provider::BasicProvider::Transfer(Tag, DstStorageView dst,
                   lifecycle::StorageSemantics::ConstructingMemToObj) {
         if (0 < cnt) {
             for (size_t i{ dst_elem_stride == 0 ? 1 : cnt }; 0 < i--;
-                 dst.ptr = utils::PtrInc(dst.ptr, dst_elem_stride)) {
+                 dst.ptr = ptr_utils::PtrByteInc(dst.ptr, dst_elem_stride)) {
                 lifecycle::InvokeConstructor(dst.ptr);
             }
         }

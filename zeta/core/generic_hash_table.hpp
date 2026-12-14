@@ -11,7 +11,7 @@
 #include <zeta/core/fixed_point.ipp>
 #include <zeta/core/hash.hpp>
 #include <zeta/core/integral.hpp>
-#include <zeta/core/multi_level_ptr_table.hpp>
+#include <zeta/core/multi_level_table.hpp>
 #include <zeta/core/random.hpp>
 
 ZETA_Core_ClangdPreambleBarrier;

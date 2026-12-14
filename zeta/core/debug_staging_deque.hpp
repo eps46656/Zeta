@@ -1,11 +1,11 @@
 #pragma once
 
 #include <deque>
-#include <zeta/core/conservative_staging_model.hpp>
 #include <zeta/core/debug_utils/revision.hpp>
 #include <zeta/core/define.hpp>
 #include <zeta/core/integral.hpp>
 #include <zeta/core/seq_cntr.hpp>
+#include <zeta/core/seq_staging.hpp>
 
 namespace zeta::core::debug_staging_deque {
 
@@ -100,6 +100,10 @@ struct Cntr {
     constexpr void Derefer(this auto&& self, seq_cntr::Tag,
                            Cursor const* pos_cursor,
                            resolving::Packet<Elem, Elem>* resolving_packet);
+
+    constexpr void SetRefIdx(this auto&& self, seq_cntr::Tag,
+                             Cursor const* pos_cursor, size_t cnt,
+                             size_t ref_idx);
 
     template <
         seq_endpoint::acceptor::IsAcceptorInstOrRef<Elem> AcceptorInstOrRef>
@@ -216,8 +220,8 @@ struct Cntr {
     constexpr void CursorAdvanceR(this Cntr const& self, seq_cntr::Tag,
                                   Cursor* cursor, size_t step);
 
-    constexpr std::deque<conservative_staging_model::Seg>
-    GetCononicalStagingSegDeque(this Cntr const& self);
+    constexpr std::vector<seq_staging::Seg> GetCanonSeqStagingSchema(
+        this Cntr const& self);
 };
 
 }  // namespace zeta::core::debug_staging_deque

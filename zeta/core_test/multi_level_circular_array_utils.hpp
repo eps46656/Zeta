@@ -6,16 +6,12 @@
 #include <zeta/core/multi_level_circular_array.ipp>
 #include <zeta/core/poly_allocator.hpp>
 #include <zeta/core/poly_allocator.ipp>
-#include <zeta/core/poly_seq_cntr.ipp>
 #include <zeta/core/seq_cntr.hpp>
 #include <zeta/core/seq_cntr.ipp>
 #include <zeta/core_test/seq_cntr_utils.hpp>
 #include <zeta/core_test/std_allocator.hpp>
 
 namespace zeta::core_test::multi_level_circular_array_utils {
-
-template <core::meta::IsNonConstObjectType Elem>
-using PolySeqCntr = core::poly_seq_cntr::Cntr<Elem>;
 
 constexpr core::multi_level_circular_array::LayoutConfig<
     unsigned _BitInt(128),  // ActiveMap
@@ -48,7 +44,7 @@ struct Pack {
 };
 
 template <core::meta::IsNonConstObjectType Elem>
-constexpr core::poly_seq_cntr::Cntr<Elem> Create();
+constexpr MultiLevelCircularArray<Elem>* Create();
 
 template <core::meta::IsNonConstObjectType Elem>
 constexpr void Destroy(void* mlca_) {
@@ -64,7 +60,7 @@ constexpr void Destroy(void* mlca_) {
 }
 
 template <core::meta::IsNonConstObjectType Elem>
-constexpr void Sanitize(void const* mlca_) {
+constexpr void SanityCheck(void const* mlca_) {
     MultiLevelCircularArray<Elem> const* mlca{
         static_cast<MultiLevelCircularArray<Elem> const*>(mlca_)
     };
@@ -84,16 +80,16 @@ constexpr void Sanitize(void const* mlca_) {
 }
 
 template <core::meta::IsNonConstObjectType Elem>
-constexpr core::poly_seq_cntr::Cntr<Elem> Create() {
+constexpr MultiLevelCircularArray<Elem>* Create() {
     Pack<Elem>* pack{ new Pack<Elem>{} };
 
     auto* mlca{ &pack->mlca };
 
-    seq_cntr_utils::AddSanitizeFunc(mlca, Sanitize<Elem>);
+    seq_cntr_utils::AddSanityCheckFunc(mlca, SanityCheck<Elem>);
 
     seq_cntr_utils::AddDestroyFunc(mlca, Destroy<Elem>);
 
-    return *mlca;
+    return mlca;
 }
 
 }  // namespace zeta::core_test::multi_level_circular_array_utils

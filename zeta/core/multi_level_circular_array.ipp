@@ -13,7 +13,7 @@
 #include <zeta/core/llist.ipp>
 #include <zeta/core/mem_ops.ipp>
 #include <zeta/core/multi_level_circular_array.hpp>
-#include <zeta/core/multi_level_ptr_table.ipp>
+#include <zeta/core/multi_level_table.ipp>
 #include <zeta/core/resolving.ipp>
 #include <zeta/core/seq_cntr.ipp>
 #include <zeta/core/utils.ipp>
@@ -34,6 +34,12 @@ namespace zeta::core {
 
 namespace multi_level_circular_array::detail {
 
+constexpr unsigned long long data_seg_lifecycle_sanity_token_{
+    0x9726A68EC55714B4
+};
+
+constexpr unsigned long long cntr_lifecycle_sanity_token_{ 0x59B25B50D361BAC9 };
+
 template <meta::IsNonConstObjectType Elem, size_t seg_elem_slot_cnt>
 constexpr DataSeg<Elem, seg_elem_slot_cnt>* NToDataSeg_(Node* n) {
     return ZETA_Core_MemberToStruct(
@@ -48,27 +54,22 @@ constexpr DataSeg<Elem, seg_elem_slot_cnt> const* NToDataSeg_(Node const* n) {
 
 }  // namespace multi_level_circular_array::detail
 
-#if ZETA_Core_DebugEnable
-
 template <meta::IsNonConstObjectType Elem, size_t seg_elem_slot_cnt>
 constexpr multi_level_circular_array::DataSeg<Elem,
                                               seg_elem_slot_cnt>::DataSeg()
+#if ZETA_Core_DebugEnable
     : obj_hook{
           this,
           sizeof(DataSeg),
           {
-              // TODO
-              zeta::core::debug_utils::lifecycle_sanity::detail::
-                  GetStorageRegion_(
-                      utils::PtrInc(
-                          this,
-                          __builtin_offsetof(
-                              meta::RemovePointer<decltype(this)>, elems)),
-                      sizeof(this->elems)),
+              ZETA_Core_DebugUtils_LifecycleSanity_ObjHook_DeclareMember(n),
+              ZETA_Core_DebugUtils_LifecycleSanity_ObjHook_DeclareMember(elems),
           },
-      } {}
-
+          detail::data_seg_lifecycle_sanity_token_,
+      }
 #endif
+{
+}
 
 template <meta::IsNonConstObjectType Elem, size_t seg_elem_slot_cnt>
 constexpr multi_level_circular_array::DataSeg<Elem,
@@ -166,12 +167,12 @@ constexpr void CheckCursor_(Cntr<CntrTplArgList> const& self,
 
 struct SrcBranchIdxesProvider_ {
     size_t seg_idx;
-    multi_level_ptr_table::BranchNum const* rots;
-    multi_level_ptr_table::BranchNum const* branch_nums;
+    multi_level_table::BranchNum const* rots;
+    multi_level_table::BranchNum const* branch_nums;
     size_t const* acc_branch_nums;
 
     static constexpr bool GetElemSize(seq_endpoint::provider::Tag) {
-        return sizeof(multi_level_ptr_table::BranchNum);
+        return sizeof(multi_level_table::BranchNum);
     }
 
     static constexpr bool IsEnd(seq_endpoint::provider::Tag) { return false; }
@@ -187,13 +188,11 @@ struct SrcBranchIdxesProvider_ {
             size_t branch_num{ *self.branch_nums };
             size_t acc_branch_num{ *self.acc_branch_nums };
 
-            multi_level_ptr_table::BranchNum ret{
-                static_cast<multi_level_ptr_table::BranchNum>(({
-                    size_t k{ self.seg_idx / acc_branch_num + rot };
-                    if (branch_num <= k) { k -= branch_num; }
-                    k;
-                }))
-            };
+            multi_level_table::BranchNum ret{ ({
+                size_t k{ self.seg_idx / acc_branch_num + rot };
+                static_cast<multi_level_table::BranchNum>(
+                    k < branch_num ? k : k - branch_num);
+            }) };
 
             self.seg_idx %= acc_branch_num;
 
@@ -202,11 +201,10 @@ struct SrcBranchIdxesProvider_ {
             --self.acc_branch_nums;
 
             lifecycle::StorageTransfer(
-                dst,
-                lifecycle::ConstLeftObjView<multi_level_ptr_table::BranchNum>{
-                    &ret });
+                dst, lifecycle::ConstLeftObjView<multi_level_table::BranchNum>{
+                         &ret });
 
-            dst.ptr = utils::PtrInc(dst.ptr, elem_stride);
+            dst.ptr = ptr_utils::PtrByteInc(dst.ptr, elem_stride);
         }
 
         return transfer_elem_cnt;
@@ -248,7 +246,7 @@ constexpr void Refer_(
     size_t tree_elem_offset{ self.tree_elem_offset };
     size_t elem_cnt{ self.elem_cnt };
 
-    multi_level_ptr_table::BranchNum const* rots{ self.rots };
+    multi_level_table::BranchNum const* rots{ self.rots };
 
     unsigned level{ self.level };
     void* root{ self.root };
@@ -397,7 +395,7 @@ ACCESS_FROM_CURSOR:
 ACCESS_FROM_MLPT:
     if constexpr (strategy == ReferStrategy_::AutoWithHint ||
                   strategy == ReferStrategy_::AutoWithoutHint) {
-        multi_level_ptr_table::Cntr<typename decltype(layout_config)::ActiveMap,
+        multi_level_table::PtrTable<typename decltype(layout_config)::ActiveMap,
                                     decltype(nav_node_alctr)>
             mlpt{
                 lifecycle::InternalConstructTag{},
@@ -657,16 +655,16 @@ void InsertElems_(
         return;
     }
 
-    multi_level_ptr_table::BranchNum branch_num{ branch_nums[level - 1] };
+    multi_level_table::BranchNum branch_num{ branch_nums[level - 1] };
     size_t sub_tree_elem_slot_cnt{ acc_elem_slot_cnts[level - 1] };
 
-    multi_level_ptr_table::BranchNum rot{ self.rots[level - 1] };
+    multi_level_table::BranchNum rot{ self.rots[level - 1] };
 
     size_t sub_tree_slot_idx{ elem_slot_idx / sub_tree_elem_slot_cnt };
     size_t sub_elem_slot_idx{ elem_slot_idx % sub_tree_elem_slot_cnt };
 
-    multi_level_ptr_table::NavNode<ActiveMap>* mlpt_node{
-        static_cast<multi_level_ptr_table::NavNode<ActiveMap>*>(mlpt_node_or_n)
+    multi_level_table::NavNode<ActiveMap>* mlpt_node{
+        static_cast<multi_level_table::NavNode<ActiveMap>*>(mlpt_node_or_n)
     };
 
     while (0 < cnt) {
@@ -691,7 +689,7 @@ void InsertElems_(
 
                 sub_n = &data_seg->n;
             } else {
-                sub_n = multi_level_ptr_table::detail::CreateNavNode_(
+                sub_n = multi_level_table::detail::CreateNavNode_(
                     nav_node_alctr, branch_num, meta::TypeWrapper<ActiveMap>{});
             }
 
@@ -737,7 +735,7 @@ constexpr void Push_(
     size_t tree_elem_offset{ self.tree_elem_offset };
     size_t elem_cnt{ self.elem_cnt };
 
-    multi_level_ptr_table::BranchNum* rots{ self.rots };
+    multi_level_table::BranchNum* rots{ self.rots };
 
     unsigned level{ self.level };
     void* root{ self.root };
@@ -757,7 +755,7 @@ constexpr void Push_(
                                branch_nums[level - 1];
         } else {
             size_t cur_sub_tree_cnt{ integral_bit::PopCount(
-                static_cast<multi_level_ptr_table::NavNode<ActiveMap>*>(root)
+                static_cast<multi_level_table::NavNode<ActiveMap>*>(root)
                     ->active_map) };
 
             size_t rot_dec{ branch_nums[level - 1] - cur_sub_tree_cnt };
@@ -766,7 +764,7 @@ constexpr void Push_(
 
             rots[level - 1] = ({
                 size_t k{ rots[level - 1] + branch_nums[level - 1] - rot_dec };
-                static_cast<multi_level_ptr_table::BranchNum>(
+                static_cast<multi_level_table::BranchNum>(
                     k < branch_nums[level - 1] ? k
                                                : k - branch_nums[level - 1]);
             });
@@ -790,8 +788,8 @@ constexpr void Push_(
             rots[level - 1] = 0;
         }
 
-        multi_level_ptr_table::NavNode<ActiveMap>* new_root{
-            multi_level_ptr_table::detail::CreateNavNode_(
+        multi_level_table::NavNode<ActiveMap>* new_root{
+            multi_level_table::detail::CreateNavNode_(
                 nav_node_alctr, branch_nums[level - 1],
                 meta::TypeWrapper<ActiveMap>{})
         };
@@ -801,8 +799,8 @@ constexpr void Push_(
         root = new_root;
     } else {
         while (acc_elem_slot_cnts[level] < tree_elem_offset + elem_cnt + cnt) {
-            multi_level_ptr_table::NavNode<ActiveMap>* new_root{
-                multi_level_ptr_table::detail::CreateNavNode_(
+            multi_level_table::NavNode<ActiveMap>* new_root{
+                multi_level_table::detail::CreateNavNode_(
                     nav_node_alctr, branch_nums[level],
                     meta::TypeWrapper<ActiveMap>{})
             };
@@ -830,12 +828,12 @@ constexpr void Push_(
 
         (InsertElems_)(
             self_view, level,
-            static_cast<multi_level_ptr_table::NavNode<ActiveMap>*>(root),
+            static_cast<multi_level_table::NavNode<ActiveMap>*>(root),
             tree_elem_offset, cnt, llist::GetR(head_n), provider);
     } else if constexpr (direction == Direction::R) {
         (InsertElems_)(
             self_view, level,
-            static_cast<multi_level_ptr_table::NavNode<ActiveMap>*>(root),
+            static_cast<multi_level_table::NavNode<ActiveMap>*>(root),
             tree_elem_offset + elem_cnt, cnt, head_n, provider);
     } else {
         static_assert(false);
@@ -845,7 +843,7 @@ constexpr void Push_(
         rots[level - 1] = ({
             size_t k{ rots[level - 1] +
                       tree_elem_offset / acc_elem_slot_cnts[level - 1] };
-            static_cast<multi_level_ptr_table::BranchNum>(
+            static_cast<multi_level_table::BranchNum>(
                 k < branch_nums[level - 1] ? k : k - branch_nums[level - 1]);
         });
 
@@ -919,13 +917,13 @@ constexpr bool EraseElems_(
     size_t branch_num{ branch_nums[level - 1] };
     size_t sub_tree_elem_slot_cnt{ acc_elem_slot_cnts[level - 1] };
 
-    multi_level_ptr_table::BranchNum rot{ self.rots[level - 1] };
+    multi_level_table::BranchNum rot{ self.rots[level - 1] };
 
     size_t sub_tree_slot_idx{ elem_slot_idx / sub_tree_elem_slot_cnt };
     size_t sub_elem_slot_idx{ elem_slot_idx % sub_tree_elem_slot_cnt };
 
-    multi_level_ptr_table::NavNode<ActiveMap>* mlpt_node{
-        static_cast<multi_level_ptr_table::NavNode<ActiveMap>*>(mlpt_node_or_n)
+    multi_level_table::NavNode<ActiveMap>* mlpt_node{
+        static_cast<multi_level_table::NavNode<ActiveMap>*>(mlpt_node_or_n)
     };
 
     while (0 < cnt) {
@@ -954,8 +952,7 @@ constexpr bool EraseElems_(
     bool is_empty{ mlpt_node->active_map == 0 };
 
     if (is_empty) {
-        multi_level_ptr_table::detail::DestroyNavNode_(nav_node_alctr,
-                                                       mlpt_node);
+        multi_level_table::detail::DestroyNavNode_(nav_node_alctr, mlpt_node);
     }
 
     return is_empty;
@@ -983,7 +980,7 @@ constexpr void Pop_(
     size_t elem_cnt{ self.elem_cnt };
     size_t tree_elem_offset{ self.tree_elem_offset };
 
-    multi_level_ptr_table::BranchNum* rots{ self.rots };
+    multi_level_table::BranchNum* rots{ self.rots };
 
     unsigned level{ self.level };
     void* root{ self.root };
@@ -1020,9 +1017,8 @@ constexpr void Pop_(
         tree_elem_offset = 0;
     } else {
         while (1 < level) {
-            auto* old_root{
-                static_cast<multi_level_ptr_table::NavNode<ActiveMap>*>(root)
-            };
+            auto* old_root{ static_cast<multi_level_table::NavNode<ActiveMap>*>(
+                root) };
 
             ZETA_Core_DebugUtils_Diag_LogVar(
                 integral_bit::PopCount(old_root->active_map));
@@ -1033,8 +1029,8 @@ constexpr void Pop_(
                 old_root->ptrs[integral_bit::CTZ(old_root->active_map)]
             };
 
-            multi_level_ptr_table::detail::DestroyNavNode_(nav_node_alctr,
-                                                           old_root);
+            multi_level_table::detail::DestroyNavNode_(nav_node_alctr,
+                                                       old_root);
 
             --level;
             root = new_root;
@@ -1044,7 +1040,7 @@ constexpr void Pop_(
 
         while (1 < level) {
             auto* root_node{
-                static_cast<multi_level_ptr_table::NavNode<ActiveMap>*>(root)
+                static_cast<multi_level_table::NavNode<ActiveMap>*>(root)
             };
 
             if (3 <= integral_bit::PopCount(root_node->active_map)) { break; }
@@ -1069,6 +1065,10 @@ constexpr void Pop_(
 
             size_t child_idx_r{ integral_bit::CTZ(active_map) };
 
+            ZETA_Core_DebugUtils_Diag_LogVar(child_idx_l);
+            ZETA_Core_DebugUtils_Diag_LogVar(child_idx_r);
+            ZETA_Core_DebugUtils_Diag_LogVar(root_rot);
+
             if (child_idx_l < root_rot && root_rot <= child_idx_r) {
                 utils::Swap(child_idx_l, child_idx_r);
             }
@@ -1077,15 +1077,11 @@ constexpr void Pop_(
             ZETA_Core_DebugUtils_Diag_LogVar(child_idx_r);
             ZETA_Core_DebugUtils_Diag_LogVar(root_rot);
 
-            auto* child_l{
-                static_cast<multi_level_ptr_table::NavNode<ActiveMap>*>(
-                    root_node->ptrs[child_idx_l])
-            };
+            auto* child_l{ static_cast<multi_level_table::NavNode<ActiveMap>*>(
+                root_node->ptrs[child_idx_l]) };
 
-            auto* child_r{
-                static_cast<multi_level_ptr_table::NavNode<ActiveMap>*>(
-                    root_node->ptrs[child_idx_r])
-            };
+            auto* child_r{ static_cast<multi_level_table::NavNode<ActiveMap>*>(
+                root_node->ptrs[child_idx_r]) };
 
             ActiveMap active_map_l{ child_l->active_map };
             ActiveMap active_map_r{ child_r->active_map };
@@ -1114,7 +1110,9 @@ constexpr void Pop_(
 
             for (size_t child_ptr_l{ child_rot + child_branch_num - k_l };
                  0 < k_l; --k_l, ++root_ptr_i, ++child_ptr_l) {
-                if (child_branch_num <= child_ptr_l) { child_ptr_l = 0; }
+                if (child_branch_num <= child_ptr_l) {
+                    child_ptr_l -= child_branch_num;
+                }
 
                 ZETA_Core_DebugUtils_Diag_ProbeAssert(
                     (active_map_l &
@@ -1127,7 +1125,9 @@ constexpr void Pop_(
 
             for (size_t child_ptr_r{ child_rot }; 0 < k_r;
                  --k_r, ++root_ptr_i, ++child_ptr_r) {
-                if (child_branch_num <= child_ptr_r) { child_ptr_r = 0; }
+                if (child_branch_num <= child_ptr_r) {
+                    child_ptr_r -= child_branch_num;
+                }
 
                 ZETA_Core_DebugUtils_Diag_ProbeAssert(
                     (active_map_r &
@@ -1138,10 +1138,8 @@ constexpr void Pop_(
                 root_node->ptrs[root_ptr_i] = child_r->ptrs[child_ptr_r];
             }
 
-            multi_level_ptr_table::detail::DestroyNavNode_(nav_node_alctr,
-                                                           child_l);
-            multi_level_ptr_table::detail::DestroyNavNode_(nav_node_alctr,
-                                                           child_r);
+            multi_level_table::detail::DestroyNavNode_(nav_node_alctr, child_l);
+            multi_level_table::detail::DestroyNavNode_(nav_node_alctr, child_r);
 
             rots[level - 2] = 0;
             --level;
@@ -1153,7 +1151,7 @@ constexpr void Pop_(
             rots[level - 1] = ({
                 size_t k{ rots[level - 1] +
                           tree_elem_offset / acc_elem_slot_cnts[level - 1] };
-                static_cast<multi_level_ptr_table::BranchNum>(
+                static_cast<multi_level_table::BranchNum>(
                     k < branch_nums[level - 1] ? k
                                                : k - branch_nums[level - 1]);
             });
@@ -1200,12 +1198,15 @@ constexpr multi_level_circular_array::Cntr<CntrTplArgList>::Cntr(
     SegAllocatorLikeConstructArg&& seg_alctr_like_construct_arg)
     :
 #if ZETA_Core_DebugEnable
-      obj_hook{ this,
-                sizeof(Cntr),
-                { ZETA_Core_DebugUtils_LifecycleSanity_ObjHook_FieldMember(
-                      nav_node_alctr_like),
-                  ZETA_Core_DebugUtils_LifecycleSanity_ObjHook_FieldMember(
-                      data_seg_alctr_like) } },
+      obj_hook{
+          this,
+          sizeof(Cntr),
+          { ZETA_Core_DebugUtils_LifecycleSanity_ObjHook_DeclareMember(
+                nav_node_alctr_like),
+            ZETA_Core_DebugUtils_LifecycleSanity_ObjHook_DeclareMember(
+                data_seg_alctr_like) },
+          detail::cntr_lifecycle_sanity_token_,
+      },
 #endif
       nav_node_alctr_like{ ZETA_Core_Lifecycle_UnpackConstructArgs(
           NavNodeAllocatorLike, NodeAllocatorLikeConstructArg,
@@ -1798,8 +1799,10 @@ constexpr void multi_level_circular_array::Cntr<CntrTplArgList>::Insert(
     Cursor dst_work_cursor;
     Cursor src_work_cursor;
 
+#if ZETA_Core_DebugEnable
     dst_work_cursor.stamp = stamp;
     src_work_cursor.stamp = stamp;
+#endif
 
     unsigned long long random_seed{ utils::GetRandom() };
 
@@ -2326,12 +2329,12 @@ constexpr pair::Pair<Node*, Node*> SanityCheckRecursive_(
         return { &data_seg->n, &data_seg->n };
     }
 
-    multi_level_ptr_table::NavNode<ActiveMap>* mlpt_node{
-        static_cast<multi_level_ptr_table::NavNode<ActiveMap>*>(mlpt_node_or_n)
+    multi_level_table::NavNode<ActiveMap>* mlpt_node{
+        static_cast<multi_level_table::NavNode<ActiveMap>*>(mlpt_node_or_n)
     };
 
     scanned_nav_node_recorder.Add(
-        mlpt_node, sizeof(multi_level_ptr_table::NavNode<ActiveMap>));
+        mlpt_node, sizeof(multi_level_table::NavNode<ActiveMap>));
 
     size_t tree_elem_slot_cnt{ acc_elem_slot_cnts[level] };
     size_t sub_tree_elem_slot_cnt{ acc_elem_slot_cnts[level - 1] };
@@ -2426,7 +2429,7 @@ constexpr void multi_level_circular_array::Cntr<CntrTplArgList>::SanityCheck(
 
     unsigned level{ self.level };
     void* root{ self.root };
-    multi_level_ptr_table::BranchNum const* rots{ self.rots };
+    multi_level_table::BranchNum const* rots{ self.rots };
 
     Node* head_n{ self.head_n };
 
@@ -2439,7 +2442,7 @@ constexpr void multi_level_circular_array::Cntr<CntrTplArgList>::SanityCheck(
     auto& nav_node_alctr{ meta::GetInstRefFromLike(
         const_cast<Cntr&>(self).nav_node_alctr_like) };
 
-    multi_level_ptr_table::Cntr<typename decltype(layout_config)::ActiveMap,
+    multi_level_table::PtrTable<typename decltype(layout_config)::ActiveMap,
                                 decltype(nav_node_alctr)>
         mlpt{
             lifecycle::InternalConstructTag{},

@@ -7,19 +7,6 @@
 #include <zeta/core/ptr_utils.hpp>
 #include <zeta/core/rbtree.hpp>
 
-ZETA_Core_ClangdPreambleBarrier;
-
-#pragma push_macro("NodeTplParamList")
-#define NodeTplParamList(suffix)                             \
-    ptr_utils::IsLink Link##suffix, bool p_color_en##suffix, \
-        bool l_color_en##suffix, bool r_color_en##suffix,    \
-        bool acc_size_en##suffix, PrimaryColor primary_color##suffix
-
-#pragma push_macro("NodeTplArgList")
-#define NodeTplArgList(suffix)                                                \
-    Link##suffix, p_color_en##suffix, l_color_en##suffix, r_color_en##suffix, \
-        acc_size_en##suffix, primary_color##suffix
-
 namespace zeta::core::basic_bin_tree_node {
 
 enum struct PrimaryColor : unsigned char {
@@ -29,12 +16,29 @@ enum struct PrimaryColor : unsigned char {
     R    = 0b100,
 };
 
-template <NodeTplParamList(_)>
-struct NodeBase;
+template <ptr_utils::IsLink Link, bool p_color_en, bool l_color_en,
+          bool r_color_en, bool acc_size_en, PrimaryColor primary_color>
+struct NodeStorage;
 
-template <NodeTplParamList()>
-    requires(!acc_size_en)
-struct NodeBase<NodeTplArgList()> {
+template <ptr_utils::IsLink Link_, bool p_color_en_, bool l_color_en_,
+          bool r_color_en_, PrimaryColor primary_color_>
+struct NodeStorage<Link_, p_color_en_, l_color_en_, r_color_en_, false,
+                   primary_color_> {
+    static_assert(primary_color_ == PrimaryColor::Null ||
+                  primary_color_ == PrimaryColor::P ||
+                  primary_color_ == PrimaryColor::L ||
+                  primary_color_ == PrimaryColor::R);
+
+    using Link = Link_;
+
+    static constexpr bool p_color_en{ p_color_en_ };
+    static constexpr bool l_color_en{ l_color_en_ };
+    static constexpr bool r_color_en{ r_color_en_ };
+
+    static constexpr bool acc_size_en{ false };
+
+    static constexpr PrimaryColor primary_color{ primary_color_ };
+
 #if ZETA_Core_DebugEnable
     debug_utils::lifecycle_sanity::ObjHook obj_hook;
 #endif
@@ -43,12 +47,28 @@ struct NodeBase<NodeTplArgList()> {
     ptr_utils::AugPtrTpl<Link, l_color_en> l;
     ptr_utils::AugPtrTpl<Link, r_color_en> r;
 
-    constexpr NodeBase();
+    constexpr NodeStorage();
 };
 
-template <NodeTplParamList()>
-    requires(acc_size_en)
-struct NodeBase<NodeTplArgList()> {
+template <ptr_utils::IsLink Link_, bool p_color_en_, bool l_color_en_,
+          bool r_color_en_, PrimaryColor primary_color_>
+struct NodeStorage<Link_, p_color_en_, l_color_en_, r_color_en_, true,
+                   primary_color_> {
+    static_assert(primary_color_ == PrimaryColor::Null ||
+                  primary_color_ == PrimaryColor::P ||
+                  primary_color_ == PrimaryColor::L ||
+                  primary_color_ == PrimaryColor::R);
+
+    using Link = Link_;
+
+    static constexpr bool p_color_en{ p_color_en_ };
+    static constexpr bool l_color_en{ l_color_en_ };
+    static constexpr bool r_color_en{ r_color_en_ };
+
+    static constexpr bool acc_size_en{ true };
+
+    static constexpr PrimaryColor primary_color{ primary_color_ };
+
 #if ZETA_Core_DebugEnable
     debug_utils::lifecycle_sanity::ObjHook obj_hook;
 #endif
@@ -58,24 +78,25 @@ struct NodeBase<NodeTplArgList()> {
     ptr_utils::AugPtrTpl<Link, r_color_en> r;
     size_t acc_size;
 
-    constexpr NodeBase();
+    constexpr NodeStorage();
 };
 
-template <NodeTplParamList(_)>
-struct Node : public NodeBase<NodeTplArgList(_)> {
-    using Link = Link_;
+template <ptr_utils::IsLink Link_, bool p_color_en_, bool l_color_en_,
+          bool r_color_en_, bool acc_size_en_, PrimaryColor primary_color_>
+struct Node : public NodeStorage<Link_, p_color_en_, l_color_en_, r_color_en_,
+                                 acc_size_en_, primary_color_> {
+    using StorageBase = NodeStorage<Link_, p_color_en_, l_color_en_,
+                                    r_color_en_, acc_size_en_, primary_color_>;
 
-    static constexpr bool p_color_en{ p_color_en_ };
-    static constexpr bool l_color_en{ l_color_en_ };
-    static constexpr bool r_color_en{ r_color_en_ };
-    static constexpr bool acc_size_en{ acc_size_en_ };
+    using Link = StorageBase::Link;
 
-    static_assert(primary_color_ == PrimaryColor::Null ||
-                  primary_color_ == PrimaryColor::P ||
-                  primary_color_ == PrimaryColor::L ||
-                  primary_color_ == PrimaryColor::R);
+    static constexpr bool p_color_en{ StorageBase::p_color_en };
+    static constexpr bool l_color_en{ StorageBase::l_color_en };
+    static constexpr bool r_color_en{ StorageBase::r_color_en };
 
-    static constexpr PrimaryColor primary_color{ primary_color_ };
+    static constexpr bool acc_size_en{ StorageBase::acc_size_en };
+
+    static constexpr PrimaryColor primary_color{ StorageBase::primary_color };
 
     static constexpr bool has_priomary_color{
         primary_color == PrimaryColor::P || primary_color == PrimaryColor::L ||
@@ -161,6 +182,3 @@ struct Node : public NodeBase<NodeTplArgList(_)> {
 };
 
 }  // namespace zeta::core::basic_bin_tree_node
-
-#pragma pop_macro("NodeTplArgList")
-#pragma pop_macro("NodeTplParamList")

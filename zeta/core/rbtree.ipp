@@ -83,45 +83,58 @@ constexpr Node* InsertBalance_(Node* n) {
 
 }  // namespace rbtree::detail
 
-#pragma push_macro("Insert_")
-#define Insert_(D, E)                                                        \
-    ZETA_Core_DebugUtils_Diag_PromiseAssert(pos != n);                       \
-    ZETA_Core_DebugUtils_Diag_PromiseAssert(n != nullptr);                   \
-                                                                             \
-    ZETA_Core_DebugUtils_Diag_PromiseAssert(bin_tree::GetP(n) == nullptr);   \
-    ZETA_Core_DebugUtils_Diag_PromiseAssert(bin_tree::Get##D(n) == nullptr); \
-    ZETA_Core_DebugUtils_Diag_PromiseAssert(bin_tree::Get##E(n) == nullptr); \
-                                                                             \
-    if (pos == nullptr) {                                                    \
-        if ((GetColor)(n) != black) { (SetColor)(n, black); }                \
-        return n;                                                            \
-    }                                                                        \
-                                                                             \
-    if ((GetColor)(n) != red) { (SetColor)(n, red); }                        \
-                                                                             \
-    Node* pos_d{ (bin_tree::Get##D)(pos) };                                  \
-                                                                             \
-    if (pos_d == nullptr) {                                                  \
-        bin_tree::Attatch##D(pos, n);                                        \
-    } else {                                                                 \
-        bin_tree::Attatch##E(bin_tree::GetMost##E(pos_d).first, n);          \
-    }                                                                        \
-                                                                             \
-    return detail::InsertBalance_(n);                                        \
-                                                                             \
-    static_assert(true)
+template <rbtree::IsNode Node, bin_tree::Direction dir>
+constexpr Node* rbtree::Insert(Node* pos,
+                               meta::ValueWrapper<bin_tree::Direction, dir>,
+                               Node* n)
+    requires(dir == bin_tree::Direction::L || dir == bin_tree::Direction::R)
+{
+    constexpr auto D{ meta::AutoValueWrapper<dir>{} };
+
+    constexpr auto E{ []() {
+        if constexpr (dir == bin_tree::Direction::L) {
+            return meta::AutoValueWrapper<bin_tree::Direction::R>{};
+        } else if constexpr (dir == bin_tree::Direction::R) {
+            return meta::AutoValueWrapper<bin_tree::Direction::L>{};
+        } else {
+            static_assert(false);
+        }
+    }() };
+
+    ZETA_Core_DebugUtils_Diag_PromiseAssert(pos != n);
+    ZETA_Core_DebugUtils_Diag_PromiseAssert(n != nullptr);
+
+    ZETA_Core_DebugUtils_Diag_PromiseAssert(bin_tree::GetP(n) == nullptr);
+    ZETA_Core_DebugUtils_Diag_PromiseAssert(bin_tree::GetLink(n, D) == nullptr);
+    ZETA_Core_DebugUtils_Diag_PromiseAssert(bin_tree::GetLink(n, E) == nullptr);
+
+    if (pos == nullptr) {
+        if ((GetColor)(n) != black) { (SetColor)(n, black); }
+        return n;
+    }
+
+    if ((GetColor)(n) != red) { (SetColor)(n, red); }
+
+    Node* pos_d{ (bin_tree::GetLink)(pos, D) };
+
+    if (pos_d == nullptr) {
+        bin_tree::Attatch(pos, D, n);
+    } else {
+        bin_tree::Attatch(bin_tree::GetMostLink(pos_d, E).first, E, n);
+    }
+
+    return detail::InsertBalance_(n);
+}
 
 template <rbtree::IsNode Node>
 constexpr Node* rbtree::InsertL(Node* pos, Node* n) {
-    Insert_(L, R);
+    return (Insert)(pos, meta::AutoValueWrapper<bin_tree::Direction::L>{}, n);
 }
 
 template <rbtree::IsNode Node>
 constexpr Node* rbtree::InsertR(Node* pos, Node* n) {
-    Insert_(R, L);
+    return (Insert)(pos, meta::AutoValueWrapper<bin_tree::Direction::R>{}, n);
 }
-
-#pragma pop_macro("Insert_")
 
 template <rbtree::IsNode Node>
 constexpr Node* rbtree::Insert(Node* pos_l, Node* pos_r, Node* n) {
@@ -154,31 +167,6 @@ constexpr Node* rbtree::Insert(Node* pos_l, Node* pos_r, Node* n) {
 
     return detail::InsertBalance_(n);
 }
-
-#pragma push_macro("GeneralInsert_")
-#define GeneralInsert_(D, E)                                                \
-    if (pos == nullptr) {                                                   \
-        return Insert##E(bin_tree::GetMost##E(root).first, n);              \
-    }                                                                       \
-                                                                            \
-    ZETA_Core_DebugUtils_Diag_PromiseAssert(root ==                         \
-                                            bin_tree::GetMostP(pos).first); \
-                                                                            \
-    return Insert##D(pos, n);                                               \
-                                                                            \
-    static_assert(true)
-
-template <rbtree::IsNode Node>
-constexpr Node* rbtree::GeneralInsertL(Node* root, Node* pos, Node* n) {
-    GeneralInsert_(L, R);
-}
-
-template <rbtree::IsNode Node>
-constexpr Node* rbtree::GeneralInsertR(Node* root, Node* pos, Node* n) {
-    GeneralInsert_(R, L);
-}
-
-#pragma pop_macro("GeneralInsert_")
 
 namespace rbtree::detail {
 
@@ -219,7 +207,7 @@ namespace rbtree::detail {
     bin_tree::Rotate##D(np);
 
 template <IsNode Node>
-void ExtractBalance_(Node* n) {
+constexpr void ExtractBalance_(Node* n) {
     for (;;) {
         if ((GetColor)(n) == red) {
             (SetColor)(n, black);
@@ -328,9 +316,11 @@ constexpr Node* rbtree::Extract(Node* pos) {
 namespace rbtree::detail {
 
 template <IsNode Node>
-size_t SanitizeRecursive_(debug_utils::mem_recording::MemRecorder& dst_mr,
-                          Node* n) {
+constexpr size_t SanityCheck_(debug_utils::mem_recording::MemRecorder& dst_mr,
+                              Node* n, unsigned depth) {
     if (n == nullptr) { return 0; }
+
+    ZETA_Core_DebugUtils_Diag_PromiseAssert(depth < max_height);
 
     Node* nl{ bin_tree::GetL(n) };
     Node* nr{ bin_tree::GetR(n) };
@@ -343,11 +333,11 @@ size_t SanitizeRecursive_(debug_utils::mem_recording::MemRecorder& dst_mr,
         ZETA_Core_DebugUtils_Diag_PromiseAssert(bin_tree::GetP(nr) == n);
     }
 
-    size_t lbh{ (SanitizeRecursive_)(dst_mr, nl) };
+    size_t lbh{ (SanityCheck_)(dst_mr, nl, depth + 1) };
 
     dst_mr.Add(n, sizeof(void*));
 
-    size_t rbh{ (SanitizeRecursive_)(dst_mr, nr) };
+    size_t rbh{ (SanityCheck_)(dst_mr, nr, depth + 1) };
 
     ZETA_Core_DebugUtils_Diag_PromiseAssert(lbh == rbh);
 
@@ -376,7 +366,7 @@ constexpr void rbtree::SanityCheck(
     ZETA_Core_DebugUtils_Diag_PromiseAssert(bin_tree::GetP(root) == nullptr);
     ZETA_Core_DebugUtils_Diag_PromiseAssert((GetColor)(root) == black);
 
-    detail::SanitizeRecursive_(dst_mr, root);
+    detail::SanityCheck_(dst_mr, root, 0);
 }
 
 }  // namespace zeta::core

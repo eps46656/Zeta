@@ -4,13 +4,13 @@
 #include <zeta/core/debug_utils/diag.ipp>
 #include <zeta/core/define.hpp>
 // #include <zeta/core/generic_hash_table.hpp>
-#include <zeta/core/conservative_staging_model.hpp>
 #include <zeta/core/dummy_invariable.hpp>
 #include <zeta/core/empty_seq_cntr.hpp>
 #include <zeta/core/integral.hpp>
 #include <zeta/core/meta.hpp>
 #include <zeta/core/pool_allocator.hpp>
 #include <zeta/core/seq_cntr.hpp>
+#include <zeta/core/seq_staging.hpp>
 #include <zeta/core/utils.hpp>
 
 ZETA_Core_ClangdPreambleBarrier;
@@ -24,9 +24,9 @@ using ColorUnderlying = unsigned;
 static constexpr ColorUnderlying ref_color{ 1 };
 static constexpr ColorUnderlying dat_color{ 2 };
 
-template <bool en_staging>
+template <bool staging_en>
 using Color = meta::Conditional<
-    en_staging, ColorUnderlying,
+    staging_en, ColorUnderlying,
     dummy_invariable::DummyInvariable<ColorUnderlying, dat_color>>;
 
 enum struct Family : unsigned char {
@@ -48,21 +48,21 @@ enum struct MaterializationPolicy : unsigned char {
 template <meta::IsObjectType Elem>
 using CircularArray = circular_array::Cntr<Elem>;
 
-template <bool staging>
+template <bool staging_en>
 using Node = basic_bin_tree_node::Node<
     void*,
-    true,                                 // PColor
-    staging,                              // LColor
-    false,                                // RColor
-    true,                                 // AccSize
-    basic_bin_tree_node::PrimaryColor::P  // PrimaryColor
+    true,                                 // p_color_en
+    staging_en,                           // l_color_en
+    false,                                // r_color_en
+    true,                                 // acc_size_en
+    basic_bin_tree_node::PrimaryColor::P  // primary_color
     >;
 
-template <bool staging>
+template <bool staging_en>
 struct Seg {
     ZETA_Core_DebugStructPadding;
 
-    Node<staging> n;
+    Node<staging_en> n;
 
     ZETA_Core_DebugStructPadding;
 
@@ -126,7 +126,7 @@ struct Stats {
     size_t dat_size;
 };
 
-template <Family family, seq_cntr::IsSeqCntrInst OriginInst,
+template <Family family, seq_cntr::IsSeqCntrInst HeteroOriginInst,
           MaterializationPolicy mat_policy,
           allocator::IsAllocatorLike SegAllocatorLike,
           allocator::IsAllocatorLike DataAllocatorLike>
@@ -140,7 +140,7 @@ struct CntrStorage<Family::Standalone, empty_seq_cntr::Cntr<Elem_> const,
                    DataAllocatorLike_> {
     static constexpr Family family{ Family::Standalone };
 
-    static constexpr bool en_staging{ false };
+    static constexpr bool staging_en{ false };
 
     static constexpr MaterializationPolicy mat_policy{
         MaterializationPolicy::Conservative
@@ -148,13 +148,13 @@ struct CntrStorage<Family::Standalone, empty_seq_cntr::Cntr<Elem_> const,
 
     using Elem = Elem_;
 
-    using Origin = empty_seq_cntr::Cntr<Elem>;
+    using HeteroOrigin = empty_seq_cntr::Cntr<Elem>;
 
-    using OriginInst = empty_seq_cntr::Cntr<Elem> const;
+    using HeteroOriginInst = empty_seq_cntr::Cntr<Elem> const;
 
-    using OriginCursor = meta::GetTypeWrapperType<
+    using HeteroOriginCursor = meta::GetTypeWrapperType<
         decltype(seq_cntr::GetCursorType<
-                 meta::RemoveConstReference<Origin>>())>;
+                 meta::RemoveConstReference<HeteroOrigin>>())>;
 
     using SegAllocatorLike = SegAllocatorLike_;
     using SegAllocator     = meta::GetInstTypeFromLike<SegAllocatorLike>;
@@ -164,10 +164,12 @@ struct CntrStorage<Family::Standalone, empty_seq_cntr::Cntr<Elem_> const,
 
     unsigned short seg_elem_slot_cnt;
 
-    Node<en_staging>* lb;
-    Node<en_staging>* rb;
+    Node<staging_en>* lb;
+    Node<staging_en>* rb;
 
-    Node<en_staging>* root;
+    Node<staging_en>* root;
+
+    static constexpr empty_seq_cntr::Cntr<Elem> const* origin{ nullptr };
 
     SegAllocatorLike seg_alctr_like;
     DataAllocatorLike data_alctr_like;
@@ -176,36 +178,36 @@ struct CntrStorage<Family::Standalone, empty_seq_cntr::Cntr<Elem_> const,
     debug_utils::revision::Stamp stamp;
 #endif
 
-    template <typename InitOriginInst, typename SegAllocatorLikeConstructArg,
+    template <typename SegAllocatorLikeConstructArg,
               typename DataAllocatorLikeConstructArg>
     constexpr CntrStorage(
-        size_t seg_elem_slot_cnt, InitOriginInst* origin,
+        size_t seg_elem_slot_cnt, void* origin,
         SegAllocatorLikeConstructArg&& seg_alctr_like_construct_arg,
         DataAllocatorLikeConstructArg&& data_alctr_like_construct_arg);
 };
 
-template <seq_cntr::IsSeqCntrInst OriginInst_,
+template <seq_cntr::IsSeqCntrInst HeteroOriginInst_,
           MaterializationPolicy mat_policy_,
           allocator::IsAllocatorLike SegAllocatorLike_,
           allocator::IsAllocatorLike DataAllocatorLike_>
-struct CntrStorage<Family::StagingFromHetero, OriginInst_, mat_policy_,
+struct CntrStorage<Family::StagingFromHetero, HeteroOriginInst_, mat_policy_,
                    SegAllocatorLike_, DataAllocatorLike_> {
     static constexpr Family family{ Family::StagingFromHetero };
 
-    static constexpr bool en_staging{ true };
+    static constexpr bool staging_en{ true };
 
     static constexpr MaterializationPolicy mat_policy{ mat_policy_ };
 
-    using OriginInst = OriginInst_;
+    using HeteroOriginInst = HeteroOriginInst_;
 
-    using Origin = meta::RemoveConst<OriginInst>;
+    using HeteroOrigin = meta::RemoveConst<HeteroOriginInst>;
 
-    using OriginCursor = meta::GetTypeWrapperType<
+    using HeteroOriginCursor = meta::GetTypeWrapperType<
         decltype(seq_cntr::GetCursorType<
-                 meta::RemoveConstReference<Origin>>())>;
+                 meta::RemoveConstReference<HeteroOrigin>>())>;
 
-    using Elem =
-        meta::GetTypeWrapperType<decltype(seq_cntr::GetElemType<Origin>())>;
+    using Elem = meta::GetTypeWrapperType<
+        decltype(seq_cntr::GetElemType<HeteroOrigin>())>;
 
     using SegAllocatorLike = SegAllocatorLike_;
     using SegAllocator     = meta::GetInstTypeFromLike<SegAllocatorLike>;
@@ -215,10 +217,10 @@ struct CntrStorage<Family::StagingFromHetero, OriginInst_, mat_policy_,
 
     unsigned short seg_elem_slot_cnt;
 
-    Node<en_staging>* lb;
-    Node<en_staging>* rb;
+    Node<staging_en>* lb;
+    Node<staging_en>* rb;
 
-    Node<en_staging>* root;
+    Node<staging_en>* root;
 
     void* origin;
 
@@ -229,36 +231,37 @@ struct CntrStorage<Family::StagingFromHetero, OriginInst_, mat_policy_,
     debug_utils::revision::Stamp stamp;
 #endif
 
-    template <typename InitOriginInst, typename SegAllocatorLikeConstructArg,
+    template <typename OriginConstructArg,
+              typename SegAllocatorLikeConstructArg,
               typename DataAllocatorLikeConstructArg>
     constexpr CntrStorage(
-        size_t seg_elem_slot_cnt, InitOriginInst* origin,
+        size_t seg_elem_slot_cnt, OriginConstructArg* origin_construct_arg,
         SegAllocatorLikeConstructArg&& seg_alctr_like_construct_arg,
         DataAllocatorLikeConstructArg&& data_alctr_like_construct_arg);
 };
 
-template <seq_cntr::IsSeqCntrInst OriginInst_,
+template <seq_cntr::IsSeqCntrInst HeteroOriginInst_,
           MaterializationPolicy mat_policy_,
           allocator::IsAllocatorLike SegAllocatorLike_,
           allocator::IsAllocatorLike DataAllocatorLike_>
-struct CntrStorage<Family::StagingFromHeteroOrHomo, OriginInst_, mat_policy_,
-                   SegAllocatorLike_, DataAllocatorLike_> {
+struct CntrStorage<Family::StagingFromHeteroOrHomo, HeteroOriginInst_,
+                   mat_policy_, SegAllocatorLike_, DataAllocatorLike_> {
     static constexpr Family family{ Family::StagingFromHeteroOrHomo };
 
-    static constexpr bool en_staging{ true };
+    static constexpr bool staging_en{ true };
 
     static constexpr MaterializationPolicy mat_policy{ mat_policy_ };
 
-    using OriginInst = OriginInst_;
+    using HeteroOriginInst = HeteroOriginInst_;
 
-    using Origin = meta::RemoveConst<OriginInst>;
+    using HeteroOrigin = meta::RemoveConst<HeteroOriginInst>;
 
-    using OriginCursor = meta::GetTypeWrapperType<
+    using HeteroOriginCursor = meta::GetTypeWrapperType<
         decltype(seq_cntr::GetCursorType<
-                 meta::RemoveConstReference<Origin>>())>;
+                 meta::RemoveConstReference<HeteroOrigin>>())>;
 
-    using Elem =
-        meta::GetTypeWrapperType<decltype(seq_cntr::GetElemType<Origin>())>;
+    using Elem = meta::GetTypeWrapperType<
+        decltype(seq_cntr::GetElemType<HeteroOrigin>())>;
 
     using SegAllocatorLike = SegAllocatorLike_;
     using SegAllocator     = meta::GetInstTypeFromLike<SegAllocatorLike>;
@@ -269,10 +272,10 @@ struct CntrStorage<Family::StagingFromHeteroOrHomo, OriginInst_, mat_policy_,
     unsigned short seg_elem_slot_cnt;
     OriginKind origin_kind;
 
-    Node<en_staging>* lb;
-    Node<en_staging>* rb;
+    Node<staging_en>* lb;
+    Node<staging_en>* rb;
 
-    Node<en_staging>* root;
+    Node<staging_en>* root;
 
     void* origin;
 
@@ -283,26 +286,27 @@ struct CntrStorage<Family::StagingFromHeteroOrHomo, OriginInst_, mat_policy_,
     debug_utils::revision::Stamp stamp;
 #endif
 
-    template <typename InitOriginInst, typename SegAllocatorLikeConstructArg,
+    template <typename OriginConstructArg,
+              typename SegAllocatorLikeConstructArg,
               typename DataAllocatorLikeConstructArg>
     constexpr CntrStorage(
-        size_t seg_elem_slot_cnt, InitOriginInst* origin,
+        size_t seg_elem_slot_cnt, OriginConstructArg* origin_construct_arg,
         SegAllocatorLikeConstructArg&& seg_alctr_like_construct_arg,
         DataAllocatorLikeConstructArg&& data_alctr_like_construct_arg);
 };
 
-template <Family family_, seq_cntr::IsSeqCntrInst OriginInst_,
+template <Family family_, seq_cntr::IsSeqCntrInst HeteroOriginInst_,
           MaterializationPolicy mat_policy_,
           allocator::IsAllocatorLike SegAllocatorLike_,
           allocator::IsAllocatorLike DataAllocatorLike_>
-struct Cntr : public CntrStorage<family_, OriginInst_, mat_policy_,
+struct Cntr : public CntrStorage<family_, HeteroOriginInst_, mat_policy_,
                                  SegAllocatorLike_, DataAllocatorLike_> {
-    using StorageBase = CntrStorage<family_, OriginInst_, mat_policy_,
+    using StorageBase = CntrStorage<family_, HeteroOriginInst_, mat_policy_,
                                     SegAllocatorLike_, DataAllocatorLike_>;
 
     static constexpr Family family{ StorageBase::family };
 
-    static constexpr bool en_staging{ StorageBase::en_staging };
+    static constexpr bool staging_en{ StorageBase::staging_en };
 
     static constexpr MaterializationPolicy mat_policy{
         StorageBase::mat_policy
@@ -310,9 +314,9 @@ struct Cntr : public CntrStorage<family_, OriginInst_, mat_policy_,
 
     using Elem = typename StorageBase::Elem;
 
-    using Origin       = typename StorageBase::Origin;
-    using OriginInst   = typename StorageBase::OriginInst;
-    using OriginCursor = typename StorageBase::OriginCursor;
+    using HeteroOrigin       = typename StorageBase::HeteroOrigin;
+    using HeteroOriginInst   = typename StorageBase::HeteroOriginInst;
+    using HeteroOriginCursor = typename StorageBase::HeteroOriginCursor;
 
     using SegAllocatorLike = typename StorageBase::SegAllocatorLike;
     using SegAllocator     = typename StorageBase::SegAllocator;
@@ -320,25 +324,48 @@ struct Cntr : public CntrStorage<family_, OriginInst_, mat_policy_,
     using DataAllocatorLike = typename StorageBase::DataAllocatorLike;
     using DataAllocator     = typename StorageBase::DataAllocator;
 
-    template <typename InitOriginInst, typename SegAllocatorLikeConstructArg,
+    template <typename SegAllocatorLikeConstructArg,
               typename DataAllocatorLikeConstructArg>
     constexpr Cntr(
-        lifecycle::InternalConstructTag, size_t seg_elem_slot_cnt,
-        InitOriginInst* origin,
+        lifecycle::DirectConstructTag, size_t seg_elem_slot_cnt,
+        Node<staging_en>* lb, Node<staging_en>* rb, Node<staging_en>* root,
         SegAllocatorLikeConstructArg&& seg_alctr_like_construct_arg,
-        DataAllocatorLikeConstructArg&& data_alctr_like_construct_arg);
+        DataAllocatorLikeConstructArg&& data_alctr_like_construct_arg)
+        requires(family == Family::Standalone);
 
-    template <typename InitOriginInst, typename SegAllocatorLikeConstructArg,
-              typename DataAllocatorLikeConstructArg, typename SrcOriginInst,
+    template <typename SegAllocatorLikeConstructArg,
+              typename DataAllocatorLikeConstructArg>
+    constexpr Cntr(
+        lifecycle::DirectConstructTag, size_t seg_elem_slot_cnt,
+        Node<staging_en>* lb, Node<staging_en>* rb, Node<staging_en>* root,
+        HeteroOriginInst* hetero_origin,
+        SegAllocatorLikeConstructArg&& seg_alctr_like_construct_arg,
+        DataAllocatorLikeConstructArg&& data_alctr_like_construct_arg)
+        requires(family == Family::StagingFromHetero ||
+                 family == Family::StagingFromHeteroOrHomo);
+
+    template <typename SegAllocatorLikeConstructArg,
+              typename DataAllocatorLikeConstructArg>
+    constexpr Cntr(
+        lifecycle::DirectConstructTag, size_t seg_elem_slot_cnt,
+        Node<staging_en>* lb, Node<staging_en>* rb, Node<staging_en>* root,
+        Cntr* homo_origin,
+        SegAllocatorLikeConstructArg&& seg_alctr_like_construct_arg,
+        DataAllocatorLikeConstructArg&& data_alctr_like_construct_arg)
+        requires(family == Family::StagingFromHeteroOrHomo);
+
+    template <typename OriginConstructArg,
+              typename SegAllocatorLikeConstructArg,
+              typename DataAllocatorLikeConstructArg,
               MaterializationPolicy src_mat_policy,
               typename SrcSegAllocatorLike, typename SrcDataAllocatorLike>
     constexpr Cntr(
         lifecycle::InternalConstructTag, size_t seg_elem_slot_cnt,
-        InitOriginInst* origin,
+        OriginConstructArg* origin_construct_arg,
         SegAllocatorLikeConstructArg&& seg_alctr_like_construct_arg,
         DataAllocatorLikeConstructArg&& data_alctr_like_construct_arg,
-        Cntr<family, SrcOriginInst, src_mat_policy, SrcSegAllocatorLike,
-             SrcDataAllocatorLike> const& src_cntr);
+        Cntr<family, HeteroOriginInst, src_mat_policy, SrcSegAllocatorLike,
+             SrcDataAllocatorLike> const* src_cntr);
 
     template <typename SegAllocatorLikeConstructArg,
               typename DataAllocatorLikeConstructArg>
@@ -351,7 +378,7 @@ struct Cntr : public CntrStorage<family_, OriginInst_, mat_policy_,
     template <typename SegAllocatorLikeConstructArg,
               typename DataAllocatorLikeConstructArg>
     constexpr Cntr(
-        size_t seg_elem_slot_cnt, OriginInst* origin,
+        size_t seg_elem_slot_cnt, HeteroOriginInst* hetero_origin,
         SegAllocatorLikeConstructArg&& seg_alctr_like_construct_arg,
         DataAllocatorLikeConstructArg&& data_alctr_like_construct_arg)
         requires(family == Family::StagingFromHetero ||
@@ -360,45 +387,45 @@ struct Cntr : public CntrStorage<family_, OriginInst_, mat_policy_,
     template <typename SegAllocatorLikeConstructArg,
               typename DataAllocatorLikeConstructArg>
     constexpr Cntr(
-        size_t seg_elem_slot_cnt, Cntr* origin,
+        size_t seg_elem_slot_cnt, Cntr* homo_origin,
         SegAllocatorLikeConstructArg&& seg_alctr_like_construct_arg,
         DataAllocatorLikeConstructArg&& data_alctr_like_construct_arg)
         requires(family == Family::StagingFromHeteroOrHomo);
 
     template <typename SegAllocatorLikeConstructArg,
-              typename DataAllocatorLikeConstructArg, typename SrcOriginInst,
+              typename DataAllocatorLikeConstructArg,
               MaterializationPolicy src_mat_policy,
               typename SrcSegAllocatorLike, typename SrcDataAllocatorLike>
     constexpr Cntr(
         size_t seg_elem_slot_cnt,
         SegAllocatorLikeConstructArg&& seg_alctr_like_construct_arg,
         DataAllocatorLikeConstructArg&& data_alctr_like_construct_arg,
-        Cntr<family, SrcOriginInst, src_mat_policy, SrcSegAllocatorLike,
+        Cntr<family, HeteroOriginInst, src_mat_policy, SrcSegAllocatorLike,
              SrcDataAllocatorLike> const& src_cntr)
         requires(family == Family::Standalone);
 
     template <typename SegAllocatorLikeConstructArg,
-              typename DataAllocatorLikeConstructArg, typename SrcOriginInst,
+              typename DataAllocatorLikeConstructArg,
               MaterializationPolicy src_mat_policy,
               typename SrcSegAllocatorLike, typename SrcDataAllocatorLike>
     constexpr Cntr(
-        size_t seg_elem_slot_cnt, OriginInst* origin,
+        size_t seg_elem_slot_cnt, HeteroOriginInst* hetero_origin,
         SegAllocatorLikeConstructArg&& seg_alctr_like_construct_arg,
         DataAllocatorLikeConstructArg&& data_alctr_like_construct_arg,
-        Cntr<family, SrcOriginInst, src_mat_policy, SrcSegAllocatorLike,
+        Cntr<family, HeteroOriginInst, src_mat_policy, SrcSegAllocatorLike,
              SrcDataAllocatorLike> const& src_cntr)
         requires(family == Family::StagingFromHetero ||
                  family == Family::StagingFromHeteroOrHomo);
 
     template <typename SegAllocatorLikeConstructArg,
-              typename DataAllocatorLikeConstructArg, typename SrcOriginInst,
+              typename DataAllocatorLikeConstructArg,
               MaterializationPolicy src_mat_policy,
               typename SrcSegAllocatorLike, typename SrcDataAllocatorLike>
     constexpr Cntr(
-        size_t seg_elem_slot_cnt, Cntr* origin,
+        size_t seg_elem_slot_cnt, Cntr* homo_origin,
         SegAllocatorLikeConstructArg&& seg_alctr_like_construct_arg,
         DataAllocatorLikeConstructArg&& data_alctr_like_construct_arg,
-        Cntr<family, SrcOriginInst, src_mat_policy, SrcSegAllocatorLike,
+        Cntr<family, HeteroOriginInst, src_mat_policy, SrcSegAllocatorLike,
              SrcDataAllocatorLike> const& src_cntr)
         requires(family == Family::StagingFromHeteroOrHomo);
 
@@ -559,6 +586,9 @@ struct Cntr : public CntrStorage<family_, OriginInst_, mat_policy_,
     constexpr void CursorAdvanceR(this Cntr const& self, seq_cntr::Tag,
                                   Cursor* cursor, size_t step);
 
+    constexpr void Collapse(this Cntr& self)
+        requires(family == Family::StagingFromHeteroOrHomo);
+
     constexpr void PrintState(this Cntr const& self);
 
     constexpr Stats GetStats(this Cntr const& self);
@@ -567,7 +597,7 @@ struct Cntr : public CntrStorage<family_, OriginInst_, mat_policy_,
         this Cntr const& self, debug_utils::mem_recording::MemRecorder& seg_mr,
         debug_utils::mem_recording::MemRecorder& data_mr);
 
-    constexpr std::deque<conservative_staging_model::Seg> GetCanonicalSegSeq(
+    constexpr std::vector<seq_staging::Seg> GetCanonSeqStagingSchema(
         this Cntr const& self);
 };
 
@@ -578,10 +608,13 @@ using SegVector = Cntr<Family::Standalone, empty_seq_cntr::Cntr<Elem> const,
                        MaterializationPolicy::Conservative, SegAllocatorLike,
                        DataAllocatorLike>;
 
-template <seq_cntr::IsSeqCntrInst OriginInst, MaterializationPolicy mat_policy,
+template <Family family, seq_cntr::IsSeqCntrInst HeteroOriginInst,
+          MaterializationPolicy mat_policy,
           allocator::IsAllocatorLike SegAllocatorLike,
           allocator::IsAllocatorLike DataAllocatorLike>
-using StagingSegVector = Cntr<Family::StagingFromHetero, OriginInst, mat_policy,
+    requires(family == Family::StagingFromHetero ||
+             family == Family::StagingFromHeteroOrHomo)
+using StagingSegVector = Cntr<family, HeteroOriginInst, mat_policy,
                               SegAllocatorLike, DataAllocatorLike>;
 
 }  // namespace zeta::core::seg_vector

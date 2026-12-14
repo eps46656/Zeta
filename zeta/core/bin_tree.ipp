@@ -24,6 +24,19 @@ constexpr bool bin_tree::HasAccSize() {
     return ret;
 }
 
+template <bin_tree::IsNode Node, bin_tree::Direction dir>
+constexpr Node* bin_tree::GetLink(Node* n, meta::ValueWrapper<Direction, dir>) {
+    if constexpr (dir == Direction::P) {
+        return (GetP)(n);
+    } else if constexpr (dir == Direction::L) {
+        return (GetL)(n);
+    } else if constexpr (dir == Direction::R) {
+        return (GetR)(n);
+    } else {
+        static_assert(false);
+    }
+}
+
 template <bin_tree::IsNode Node>
 constexpr Node* bin_tree::GetP(Node* n) {
     return n->GetP(Tag{});
@@ -37,6 +50,20 @@ constexpr Node* bin_tree::GetL(Node* n) {
 template <bin_tree::IsNode Node>
 constexpr Node* bin_tree::GetR(Node* n) {
     return n->GetR(Tag{});
+}
+
+template <bin_tree::IsNode Node, bin_tree::Direction dir>
+constexpr void bin_tree::SetLink(Node* n, meta::ValueWrapper<Direction, dir>,
+                                 Node* m) {
+    if constexpr (dir == Direction::P) {
+        (SetP)(n, m);
+    } else if constexpr (dir == Direction::L) {
+        (SetL)(n, m);
+    } else if constexpr (dir == Direction::R) {
+        (SetR)(n, m);
+    } else {
+        static_assert(false);
+    }
 }
 
 template <bin_tree::IsNode Node>
@@ -82,6 +109,22 @@ constexpr void bin_tree::SetAccSize(Node* n, size_t acc_size) {
     static_assert((HasAccSize<Node>)());
 
     n->SetAccSize(Tag{}, acc_size);
+}
+
+template <bin_tree::IsNode Node, bin_tree::Direction dir>
+constexpr pair::Pair<Node*, size_t> bin_tree::GetMostLink(
+    Node* n, meta::ValueWrapper<Direction, dir>)
+    requires(dir == Direction::P || dir == Direction::L || dir == Direction::R)
+{
+    if constexpr (dir == Direction::P) {
+        return utils::GetMostLink(n, (GetP<Node>));
+    } else if constexpr (dir == Direction::L) {
+        return utils::GetMostLink(n, (GetL<Node>));
+    } else if constexpr (dir == Direction::R) {
+        return utils::GetMostLink(n, (GetR<Node>));
+    } else {
+        static_assert(false);
+    }
 }
 
 template <bin_tree::IsNode Node>
@@ -139,35 +182,38 @@ constexpr void bin_tree::SetSize(Node* n, size_t size) {
     (AddDiffSize)(n, size - (GetSize)(n));
 }
 
-#pragma push_macro("Attatch_")
+template <bin_tree::IsNode Node, bin_tree::Direction dir>
+constexpr void bin_tree::Attatch(Node* pos, meta::ValueWrapper<Direction, dir>,
+                                 Node* n)
+    requires(dir == Direction::L || dir == Direction::R)
+{
+    constexpr auto D{ meta::AutoValueWrapper<dir>{} };
 
-#define Attatch_(D)                                                     \
-    ZETA_Core_DebugUtils_Diag_PromiseAssert(pos != nullptr);            \
-                                                                        \
-    ZETA_Core_DebugUtils_Diag_PromiseAssert((Get##D)(pos) == nullptr);  \
-    ZETA_Core_DebugUtils_Diag_PromiseAssert(n == nullptr ||             \
-                                            (GetP)(n) == nullptr);      \
-                                                                        \
-    if (n == nullptr) { return; }                                       \
-                                                                        \
-    (Set##D)(pos, n);                                                   \
-    (SetP)(n, pos);                                                     \
-                                                                        \
-    if constexpr ((HasAccSize<Node>())) {                               \
-        (AddDiffSize)(pos, (GetAccSize)(n) - (GetNullAccSize<Node>)()); \
+    ZETA_Core_DebugUtils_Diag_PromiseAssert(pos != nullptr);
+
+    ZETA_Core_DebugUtils_Diag_PromiseAssert((GetLink)(pos, D) == nullptr);
+    ZETA_Core_DebugUtils_Diag_PromiseAssert(n == nullptr ||
+                                            (GetP)(n) == nullptr);
+
+    if (n == nullptr) { return; }
+
+    (SetLink)(pos, D, n);
+    (SetP)(n, pos);
+
+    if constexpr ((HasAccSize<Node>())) {
+        (AddDiffSize)(pos, (GetAccSize)(n) - (GetNullAccSize<Node>)());
     }
+}
 
 template <bin_tree::IsNode Node>
 constexpr void bin_tree::AttatchL(Node* pos, Node* n) {
-    Attatch_(L);
+    (Attatch)(pos, meta::AutoValueWrapper<Direction::L>{}, n);
 }
 
 template <bin_tree::IsNode Node>
 constexpr void bin_tree::AttatchR(Node* pos, Node* n) {
-    Attatch_(R);
+    (Attatch)(pos, meta::AutoValueWrapper<Direction::R>{}, n);
 }
-
-#pragma pop_macro("Attatch_")
 
 template <bin_tree::IsNode Node>
 constexpr void bin_tree::Detach(Node* n) {
@@ -308,212 +354,258 @@ constexpr void bin_tree::Swap(Node* n, Node* m) {
     }
 }
 
-#pragma push_macro("Rotate_")
+template <bin_tree::IsNode Node, bin_tree::Direction dir>
+constexpr void bin_tree::Rotate(Node* n, meta::ValueWrapper<Direction, dir>)
+    requires(dir == Direction::L || dir == Direction::R)
+{
+    constexpr auto D{ meta::AutoValueWrapper<dir>{} };
 
-#define Rotate_(D, E)                                                  \
-    ZETA_Core_DebugUtils_Diag_PromiseAssert(n != nullptr);             \
-                                                                       \
-    Node* ne{ (Get##E)(n) };                                           \
-    ZETA_Core_DebugUtils_Diag_PromiseAssert(ne != nullptr);            \
-                                                                       \
-    Node* ned{ (Get##D)(ne) };                                         \
-    Node* np{ (GetP)(n) };                                             \
-                                                                       \
-    if (np != nullptr) {                                               \
-        if ((Get##D)(np) == n) {                                       \
-            (Set##D)(np, ne);                                          \
-        } else {                                                       \
-            (Set##E)(np, ne);                                          \
-        }                                                              \
-    }                                                                  \
-                                                                       \
-    (SetP)(ne, np);                                                    \
-                                                                       \
-    (Set##D)(ne, n);                                                   \
-    (SetP)(n, ne);                                                     \
-                                                                       \
-    (Set##E)(n, ned);                                                  \
-    if (ned != nullptr) { (SetP)(ned, n); }                            \
-                                                                       \
-    if constexpr ((HasAccSize<Node>)()) {                              \
-        size_t n_acc_size{ (GetAccSize)(n) };                          \
-        size_t ne_acc_size{ (GetAccSize)(ne) };                        \
-        size_t ned_acc_size{ ned == nullptr ? (GetNullAccSize<Node>)() \
-                                            : (GetAccSize)(ned) };     \
-                                                                       \
-        (SetAccSize)(n, n_acc_size - ne_acc_size + ned_acc_size);      \
-                                                                       \
-        (SetAccSize)(ne, n_acc_size);                                  \
+    constexpr auto E{ []() {
+        if constexpr (dir == Direction::L) {
+            return meta::AutoValueWrapper<Direction::R>{};
+        } else if constexpr (dir == Direction::R) {
+            return meta::AutoValueWrapper<Direction::L>{};
+        } else {
+            static_assert(false);
+        }
+    }() };
+
+    ZETA_Core_DebugUtils_Diag_PromiseAssert(n != nullptr);
+
+    Node* ne{ (GetLink)(n, E) };
+    ZETA_Core_DebugUtils_Diag_PromiseAssert(ne != nullptr);
+
+    Node* ned{ (GetLink)(ne, D) };
+    Node* np{ (GetP)(n) };
+
+    if (np != nullptr) {
+        if ((GetLink)(np, D) == n) {
+            (SetLink)(np, D, ne);
+        } else {
+            (SetLink)(np, E, ne);
+        }
+    }
+
+    (SetP)(ne, np);
+
+    (SetLink)(ne, D, n);
+    (SetP)(n, ne);
+
+    (SetLink)(n, E, ned);
+    if (ned != nullptr) { (SetP)(ned, n); }
+
+    if constexpr ((HasAccSize<Node>)()) {
+        size_t n_acc_size{ (GetAccSize)(n) };
+        size_t ne_acc_size{ (GetAccSize)(ne) };
+        size_t ned_acc_size{ ned == nullptr ? (GetNullAccSize<Node>)()
+                                            : (GetAccSize)(ned) };
+
+        (SetAccSize)(n, n_acc_size - ne_acc_size + ned_acc_size);
+
+        (SetAccSize)(ne, n_acc_size);
     };
+}
 
 template <bin_tree::IsNode Node>
 constexpr void bin_tree::RotateL(Node* n) {
-    Rotate_(L, R);
+    (Rotate)(n, meta::AutoValueWrapper<Direction::L>{});
 }
 
 template <bin_tree::IsNode Node>
 constexpr void bin_tree::RotateR(Node* n) {
-    Rotate_(R, L);
+    (Rotate)(n, meta::AutoValueWrapper<Direction::R>{});
 }
 
-#pragma pop_macro("Rotate_")
+template <bin_tree::IsNode Node, bin_tree::Direction dir>
+constexpr pair::Pair<Node*, size_t> bin_tree::Access(
+    Node* n, meta::ValueWrapper<Direction, dir>, size_t idx)
+    requires(dir == Direction::L || dir == Direction::R)
+{
+    static_assert((HasAccSize<Node>)());
 
-#pragma push_macro("Access_")
+    constexpr auto D{ meta::AutoValueWrapper<dir>{} };
 
-#define Access_(D, E)                                                    \
-    static_assert((HasAccSize<Node>)());                                 \
-                                                                         \
-    constexpr size_t null_acc_size{ (GetNullAccSize<Node>)() };          \
-                                                                         \
-    size_t n_acc_size{ n == nullptr ? null_acc_size : (GetAccSize)(n) }; \
-                                                                         \
-    if (n_acc_size <= idx) { return { nullptr, idx - n_acc_size }; }     \
-                                                                         \
-    while (n != nullptr) {                                               \
-        Node* nd{ (Get##D)(n) };                                         \
-        size_t nd_acc_size{ nd == nullptr ? null_acc_size                \
-                                          : (GetAccSize)(nd) };          \
-                                                                         \
-        if (idx < nd_acc_size) {                                         \
-            n          = nd;                                             \
-            n_acc_size = nd_acc_size;                                    \
-            continue;                                                    \
-        }                                                                \
-                                                                         \
-        Node* ne{ (Get##E)(n) };                                         \
-        size_t ne_acc_size{ ne == nullptr ? null_acc_size                \
-                                          : (GetAccSize)(ne) };          \
-                                                                         \
-        idx -= nd_acc_size;                                              \
-        size_t n_size{ n_acc_size - nd_acc_size - ne_acc_size };         \
-                                                                         \
-        if (idx < n_size) { break; }                                     \
-                                                                         \
-        n          = ne;                                                 \
-        n_acc_size = ne_acc_size;                                        \
-        idx -= n_size;                                                   \
-    }                                                                    \
-                                                                         \
+    constexpr auto E{ []() {
+        if constexpr (dir == Direction::L) {
+            return meta::AutoValueWrapper<Direction::R>{};
+        } else if constexpr (dir == Direction::R) {
+            return meta::AutoValueWrapper<Direction::L>{};
+        } else {
+            static_assert(false);
+        }
+    }() };
+
+    constexpr size_t null_acc_size{ (GetNullAccSize<Node>)() };
+
+    size_t n_acc_size{ n == nullptr ? null_acc_size : (GetAccSize)(n) };
+
+    if (n_acc_size <= idx) { return { nullptr, idx - n_acc_size }; }
+
+    while (n != nullptr) {
+        Node* nd{ (GetLink)(n, D) };
+        size_t nd_acc_size{ nd == nullptr ? null_acc_size : (GetAccSize)(nd) };
+
+        if (idx < nd_acc_size) {
+            n          = nd;
+            n_acc_size = nd_acc_size;
+            continue;
+        }
+
+        Node* ne{ (GetLink)(n, E) };
+        size_t ne_acc_size{ ne == nullptr ? null_acc_size : (GetAccSize)(ne) };
+
+        idx -= nd_acc_size;
+        size_t n_size{ n_acc_size - nd_acc_size - ne_acc_size };
+
+        if (idx < n_size) { break; }
+
+        n          = ne;
+        n_acc_size = ne_acc_size;
+        idx -= n_size;
+    }
+
     return { n, idx };
+}
 
 template <bin_tree::IsNode Node>
 constexpr pair::Pair<Node*, size_t> bin_tree::AccessL(Node* n, size_t idx) {
-    Access_(L, R);
+    return (Access)(n, meta::AutoValueWrapper<Direction::L>{}, idx);
 }
 
 template <bin_tree::IsNode Node>
 constexpr pair::Pair<Node*, size_t> bin_tree::AccessR(Node* n, size_t idx) {
-    Access_(R, L);
+    return (Access)(n, meta::AutoValueWrapper<Direction::R>{}, idx);
 }
 
-#pragma pop_macro("Access_")
+template <bin_tree::IsNode Node, bin_tree::Direction dir>
+constexpr Node* bin_tree::StepP(Node* n, meta::ValueWrapper<Direction, dir>)
+    requires(dir == Direction::L || dir == Direction::R)
+{
+    static_assert((HasAccSize<Node>)());
 
-#pragma push_macro("StepP_")
+    ZETA_Core_DebugUtils_Diag_PromiseAssert(n != nullptr);
 
-#define StepP_(D)                                          \
-    static_assert((HasAccSize<Node>)());                   \
-                                                           \
-    ZETA_Core_DebugUtils_Diag_PromiseAssert(n != nullptr); \
-                                                           \
-    for (;;) {                                             \
-        Node* np{ (GetP)(n) };                             \
-        if (np == nullptr) { return nullptr; }             \
-        if ((Get##D)(np) == n) { return np; }              \
-        n = np;                                            \
+    for (;;) {
+        Node* np{ (GetP)(n) };
+        if (np == nullptr) { return nullptr; }
+        if ((GetLink)(np, meta::AutoValueWrapper<dir>{}) == n) { return np; }
+        n = np;
     }
+}
 
 template <bin_tree::IsNode Node>
 constexpr Node* bin_tree::StepPL(Node* n) {
-    StepP_(L);
+    return (StepP)(n, meta::AutoValueWrapper<Direction::L>{});
 }
 
 template <bin_tree::IsNode Node>
 constexpr Node* bin_tree::StepPR(Node* n) {
-    StepP_(R);
+    return (StepP)(n, meta::AutoValueWrapper<Direction::R>{});
 }
 
-#pragma pop_macro("StepP_")
+template <bin_tree::IsNode Node, bin_tree::Direction dir>
+constexpr Node* bin_tree::Step(Node* n, meta::ValueWrapper<Direction, dir>)
+    requires(dir == Direction::L || dir == Direction::R)
+{
+    constexpr auto D{ meta::AutoValueWrapper<dir>{} };
 
-#pragma push_macro("Step_")
+    constexpr auto E{ []() {
+        if constexpr (dir == Direction::L) {
+            return meta::AutoValueWrapper<Direction::R>{};
+        } else if constexpr (dir == Direction::R) {
+            return meta::AutoValueWrapper<Direction::L>{};
+        } else {
+            static_assert(false);
+        }
+    }() };
 
-#define Step_(D, E)                                        \
-    ZETA_Core_DebugUtils_Diag_PromiseAssert(n != nullptr); \
-                                                           \
-    Node* nd{ (Get##D)(n) };                               \
-                                                           \
-    if (nd != nullptr) { return (GetMost##E)(nd).first; }  \
-                                                           \
-    for (;;) {                                             \
-        Node* np{ (GetP)(n) };                             \
-        if (np == nullptr) { return nullptr; }             \
-        if ((Get##E)(np) == n) { return np; }              \
-        n = np;                                            \
+    ZETA_Core_DebugUtils_Diag_PromiseAssert(n != nullptr);
+
+    Node* nd{ (GetLink)(n, D) };
+
+    if (nd != nullptr) { return (GetMostLink)(nd, E).first; }
+
+    for (;;) {
+        Node* np{ (GetP)(n) };
+        if (np == nullptr) { return nullptr; }
+        if ((GetLink)(np, E) == n) { return np; }
+        n = np;
     }
+}
 
 template <bin_tree::IsNode Node>
 constexpr Node* bin_tree::StepL(Node* n) {
-    Step_(L, R);
+    return (Step)(n, meta::AutoValueWrapper<Direction::L>{});
 }
 
 template <bin_tree::IsNode Node>
 constexpr Node* bin_tree::StepR(Node* n) {
-    Step_(R, L);
+    return (Step)(n, meta::AutoValueWrapper<Direction::R>{});
 }
 
-#pragma push_macro("Step_")
+template <bin_tree::IsNode Node, bin_tree::Direction dir>
+constexpr pair::Pair<Node*, size_t> bin_tree::Advance(
+    Node* n, meta::ValueWrapper<Direction, dir>, size_t step)
+    requires(dir == Direction::L || dir == Direction::R)
+{
+    static_assert((HasAccSize<Node>)());
 
-#pragma push_macro("Advance_")
+    constexpr size_t null_acc_size{ (GetNullAccSize<Node>)() };
 
-#define Advance_(D, E)                                            \
-    static_assert((HasAccSize<Node>)());                          \
-                                                                  \
-    constexpr size_t null_acc_size{ (GetNullAccSize<Node>)() };   \
-                                                                  \
-    while (n != nullptr && 0 < step) {                            \
-        Node* nd{ (Get##D)(n) };                                  \
-        Node* ne{ (Get##E)(n) };                                  \
-                                                                  \
-        size_t n_acc_size{ (GetAccSize)(n) };                     \
-        size_t nd_acc_size{ nd == nullptr ? null_acc_size         \
-                                          : (GetAccSize)(nd) };   \
-        size_t ne_acc_size{ ne == nullptr ? null_acc_size         \
-                                          : (GetAccSize)(ne) };   \
-                                                                  \
-        size_t n_size{ n_acc_size - nd_acc_size - ne_acc_size };  \
-                                                                  \
-        if (step < n_size) { break; }                             \
-                                                                  \
-        step -= n_size;                                           \
-                                                                  \
-        if (step < nd_acc_size) { return (Access##E)(nd, step); } \
-                                                                  \
-        step -= nd_acc_size;                                      \
-                                                                  \
-        for (;;) {                                                \
-            Node* np{ (GetP)(n) };                                \
-                                                                  \
-            if (np == nullptr || (Get##E)(np) == n) {             \
-                n = np;                                           \
-                break;                                            \
-            }                                                     \
-                                                                  \
-            n = np;                                               \
-        }                                                         \
-    }                                                             \
-                                                                  \
+    constexpr auto D{ meta::AutoValueWrapper<dir>{} };
+
+    constexpr auto E{ []() {
+        if constexpr (dir == Direction::L) {
+            return meta::AutoValueWrapper<Direction::R>{};
+        } else if constexpr (dir == Direction::R) {
+            return meta::AutoValueWrapper<Direction::L>{};
+        } else {
+            static_assert(false);
+        }
+    }() };
+
+    while (n != nullptr && 0 < step) {
+        Node* nd{ (GetLink)(n, D) };
+        Node* ne{ (GetLink)(n, E) };
+
+        size_t n_acc_size{ (GetAccSize)(n) };
+        size_t nd_acc_size{ nd == nullptr ? null_acc_size : (GetAccSize)(nd) };
+        size_t ne_acc_size{ ne == nullptr ? null_acc_size : (GetAccSize)(ne) };
+
+        size_t n_size{ n_acc_size - nd_acc_size - ne_acc_size };
+
+        if (step < n_size) { break; }
+
+        step -= n_size;
+
+        if (step < nd_acc_size) { return (Access)(nd, E, step); }
+
+        step -= nd_acc_size;
+
+        for (;;) {
+            Node* np{ (GetP)(n) };
+
+            if (np == nullptr || (GetLink)(np, E) == n) {
+                n = np;
+                break;
+            }
+
+            n = np;
+        }
+    }
+
     return { n, step };
+}
 
 template <bin_tree::IsNode Node>
 constexpr pair::Pair<Node*, size_t> bin_tree::AdvanceL(Node* n, size_t step) {
-    Advance_(L, R);
+    return (Advance)(n, meta::AutoValueWrapper<Direction::L>{}, step);
 }
 
 template <bin_tree::IsNode Node>
 constexpr pair::Pair<Node*, size_t> bin_tree::AdvanceR(Node* n, size_t step) {
-    Advance_(R, L);
+    return (Advance)(n, meta::AutoValueWrapper<Direction::R>{}, step);
 }
-
-#pragma pop_macro("Advance_")
 
 template <bin_tree::IsNode Node>
 constexpr pair::Pair<size_t, size_t> bin_tree::GetLRAccSize(Node* n) {
@@ -605,7 +697,7 @@ constexpr void SanitizeCore_(Node* n) {
 }  // namespace bin_tree::detail
 
 template <bin_tree::IsNode Node>
-constexpr void bin_tree::Sanitize(Node* root) {
+constexpr void bin_tree::SanityCheck(Node* root) {
     if (root == nullptr) { return; }
 
     ZETA_Core_DebugUtils_Diag_PromiseAssert((GetP)(root) == nullptr);

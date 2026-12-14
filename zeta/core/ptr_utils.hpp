@@ -7,6 +7,18 @@
 
 namespace zeta::core::ptr_utils {
 
+template <typename T>
+constexpr T* PtrByteInc(T* ptr, size_t shift);
+
+template <typename T>
+constexpr T* PtrByteInc(T* ptr, ptrdiff_t shift);
+
+template <typename T>
+constexpr T* PtrByteDec(T* ptr, size_t shift);
+
+template <typename T>
+constexpr T* PtrByteDec(T* ptr, ptrdiff_t shift);
+
 namespace color_ptr {
 
 constexpr void* GetPtr(void* color_ptr, size_t align);

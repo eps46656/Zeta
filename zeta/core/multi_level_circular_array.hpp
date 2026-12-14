@@ -7,7 +7,7 @@
 #include <zeta/core/define.hpp>
 #include <zeta/core/integral_utils.hpp>
 #include <zeta/core/lifecycle.hpp>
-#include <zeta/core/multi_level_ptr_table.hpp>
+#include <zeta/core/multi_level_table.hpp>
 #include <zeta/core/seq_cntr.hpp>
 
 ZETA_Core_ClangdPreambleBarrier;
@@ -59,30 +59,28 @@ struct DataSeg {
         Elem elems[seg_elem_slot_cnt];
     };
 
-#if ZETA_Core_DebugEnable
     constexpr DataSeg();
-#endif
 
     constexpr ~DataSeg();
 };
 
-using BranchNum = multi_level_ptr_table::BranchNum;
+using BranchNum = multi_level_table::BranchNum;
 
 constexpr unsigned level_max_min{ 1 };
-constexpr unsigned level_max_max{ multi_level_ptr_table::level_max };
+constexpr unsigned level_max_max{ multi_level_table::level_max };
 
 constexpr size_t seg_elem_slot_cnt_min{ 1 };
 constexpr size_t seg_elem_slot_cnt_max{ ZETA_Core_max_capacity };
 
 constexpr BranchNum branch_num_min{ 4 };
-constexpr BranchNum branch_num_max{ multi_level_ptr_table::branch_num_max };
+constexpr BranchNum branch_num_max{ multi_level_table::branch_num_max };
 
 static_assert(4 <= branch_num_min);
-static_assert(multi_level_ptr_table::branch_num_min <= branch_num_min);
+static_assert(multi_level_table::branch_num_min <= branch_num_min);
 
 template <integral::IsUnsignedIntegralType ActiveMap_,
           size_t seg_elem_slot_cnt_,
-          multi_level_ptr_table::BranchNum... branch_nums_>
+          multi_level_table::BranchNum... branch_nums_>
 struct LayoutConfig {
     static constexpr unsigned level_max{ sizeof...(branch_nums_) };
 
@@ -96,7 +94,7 @@ struct LayoutConfig {
 
     static constexpr size_t seg_elem_slot_cnt{ seg_elem_slot_cnt_ };
 
-    static constexpr array::Array<multi_level_ptr_table::BranchNum, level_max>
+    static constexpr array::Array<multi_level_table::BranchNum, level_max>
         branch_nums{ branch_nums_... };
 
     static constexpr array::Array<size_t, level_max + 1> acc_branch_nums{ []() {
@@ -179,7 +177,7 @@ struct IsLayoutConfig_ {
 };
 
 template <integral::IsUnsignedIntegralType ActiveMap, size_t seg_elem_slot_cnt,
-          multi_level_ptr_table::BranchNum... branch_nums>
+          multi_level_table::BranchNum... branch_nums>
 struct IsLayoutConfig_<
     LayoutConfig<ActiveMap, seg_elem_slot_cnt, branch_nums...>> {
     static constexpr bool value{ true };
@@ -208,7 +206,7 @@ struct Cntr {
     size_t tree_elem_offset;
     size_t elem_cnt;
 
-    multi_level_ptr_table::BranchNum rots[multi_level_ptr_table::level_max];
+    multi_level_table::BranchNum rots[multi_level_table::level_max];
 
     unsigned level;
     void* root;

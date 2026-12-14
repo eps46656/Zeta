@@ -8,6 +8,38 @@
 
 namespace zeta::core {
 
+template <typename T>
+constexpr T* ptr_utils::PtrByteInc(T* ptr, size_t shift) {
+    return reinterpret_cast<T*>(
+        reinterpret_cast<
+            meta::ConditionalAddConst<meta::IsConstType<T>, char>*>(ptr) +
+        shift);
+}
+
+template <typename T>
+constexpr T* ptr_utils::PtrByteInc(T* ptr, ptrdiff_t shift) {
+    return reinterpret_cast<T*>(
+        reinterpret_cast<
+            meta::ConditionalAddConst<meta::IsConstType<T>, char>*>(ptr) +
+        shift);
+}
+
+template <typename T>
+constexpr T* ptr_utils::PtrByteDec(T* ptr, size_t shift) {
+    return reinterpret_cast<T*>(
+        reinterpret_cast<
+            meta::ConditionalAddConst<meta::IsConstType<T>, char>*>(ptr) -
+        shift);
+}
+
+template <typename T>
+constexpr T* ptr_utils::PtrByteDec(T* ptr, ptrdiff_t shift) {
+    return reinterpret_cast<T*>(
+        reinterpret_cast<
+            meta::ConditionalAddConst<meta::IsConstType<T>, char>*>(ptr) -
+        shift);
+}
+
 constexpr void* ptr_utils::color_ptr::GetPtr(void* color_ptr, size_t align) {
     return (GetPtrColor)(color_ptr, align).first;
 }

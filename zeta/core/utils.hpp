@@ -24,18 +24,6 @@ constexpr decltype(auto) Sum(T0&& x0, Ts&&... xs);
 template <typename Node, typename GetLinkFunc>
 pair::Pair<Node*, size_t> GetMostLink(Node* n, GetLinkFunc const& get_link);
 
-template <typename T>
-constexpr T* PtrInc(T* ptr, size_t shift);
-
-template <typename T>
-constexpr T* PtrInc(T* ptr, ptrdiff_t shift);
-
-template <typename T>
-constexpr T* PtrDec(T* ptr, size_t shift);
-
-template <typename T>
-constexpr T* PtrDec(T* ptr, ptrdiff_t shift);
-
 constexpr void LinSeqCopy(void* dst, void const* src, size_t elem_size,
                           size_t dst_elem_stride, size_t src_elem_stride,
                           size_t cnt);

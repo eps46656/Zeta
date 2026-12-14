@@ -16,8 +16,8 @@
 #include <zeta/core/lin_seq_endpoint.ipp>
 #include <zeta/core/mem_recorder.hpp>
 #include <zeta/core/meta.hpp>
-#include <zeta/core/multi_level_ptr_table.hpp>
-#include <zeta/core/multi_level_ptr_table.ipp>
+#include <zeta/core/multi_level_table.hpp>
+#include <zeta/core/multi_level_table.ipp>
 #include <zeta/core/pair.hpp>
 #include <zeta/core/percent_prime_table.hpp>
 #include <zeta/core/ptr_utils.ipp>
@@ -48,7 +48,7 @@ constexpr generic_hash_table::Node::Node()
           this,
           sizeof(*this),
           {
-              ZETA_Core_DebugUtils_LifecycleSanity_ObjHook_FieldMember(tn),
+              ZETA_Core_DebugUtils_LifecycleSanity_ObjHook_DeclareMember(tn),
           },
       } {}
 #endif

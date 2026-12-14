@@ -3,6 +3,7 @@
 #include <zeta/core/debug_utils/diag.ipp>
 #include <zeta/core/debug_utils/identity_graph.ipp>
 #include <zeta/core/debug_utils/lifecycle_sanity.hpp>
+#include <zeta/core/ptr_utils.ipp>
 
 namespace zeta::core::debug_utils {
 
@@ -65,9 +66,7 @@ constexpr lifecycle_sanity::RegionInfo::operator RegionKey(
 
 constexpr lifecycle_sanity::LifecycleServer::RegionTableIterator
 lifecycle_sanity::LifecycleServer::FindRegion_(this LifecycleServer const& self,
-                                               void const* beg_, size_t size) {
-    char const* beg{ static_cast<char const*>(beg_) };
-
+                                               void const* beg, size_t size) {
     if (beg == nullptr && size == 0) { return self.region_table_.end(); }
 
     ZETA_Core_DebugUtils_Diag_PromiseAssert(beg != nullptr);
@@ -105,12 +104,29 @@ lifecycle_sanity::LifecycleServer::FindRegion(this LifecycleServer const& self,
     return iter == self.region_table_.end() ? nullptr : &*iter;
 }
 
+constexpr lifecycle_sanity::RegionInfo const*
+lifecycle_sanity::LifecycleServer::FindRegion(this LifecycleServer const& self,
+                                              void const* beg, size_t size,
+                                              unsigned long long token) {
+    auto iter{ self.FindRegion_(beg, size) };
+
+    if (iter == self.region_table_.end()) { return nullptr; }
+
+    for (RegionInfo const* region{ &*iter };; region = region->ancestors[0]) {
+        if (region == nullptr || region->beg != beg || region->size != size) {
+            return nullptr;
+        }
+
+        if (region->token == token) { return region; }
+    }
+}
+
+template <bool allow_overlapping>
 constexpr std::pair<lifecycle_sanity::RegionRelation,
                     lifecycle_sanity::RegionInfo const*>
-lifecycle_sanity::LifecycleServer::FindDeepestContainingRegion(
-    this LifecycleServer const& self, void const* beg_, size_t size) {
-    char const* beg{ static_cast<char const*>(beg_) };
-    char const* end{ beg + size };
+lifecycle_sanity::LifecycleServer::FindContainingRegion_(
+    this LifecycleServer const& self, void const* beg, size_t size) {
+    void const* end{ ptr_utils::PtrByteInc(beg, size) };
 
     auto iter{ self.region_table_.upper_bound(RegionKey{
         .id{ 0 },
@@ -118,8 +134,11 @@ lifecycle_sanity::LifecycleServer::FindDeepestContainingRegion(
         .size{ 0 },
     }) };
 
-    if (iter != self.region_table_.end() && detail::PtrLess_(iter->beg, end)) {
-        return { RegionRelation::Crossed, nullptr };
+    if constexpr (!allow_overlapping) {
+        if (iter != self.region_table_.end() &&
+            detail::PtrLess_(iter->beg, end)) {
+            return { RegionRelation::Overlapping, nullptr };
+        }
     }
 
     if (iter == self.region_table_.begin()) {
@@ -138,10 +157,10 @@ lifecycle_sanity::LifecycleServer::FindDeepestContainingRegion(
         }
 
         if (detail::PtrLessEqual_(end, prv_region_end)) {
-            return RegionRelation::Contained;
+            return RegionRelation::Containing;
         }
 
-        return RegionRelation::Crossed;
+        return RegionRelation::Overlapping;
     } };
 
     RegionInfo const* cur_region{ &*(--iter) };
@@ -149,48 +168,61 @@ lifecycle_sanity::LifecycleServer::FindDeepestContainingRegion(
     switch (check_relation(cur_region)) {
     case RegionRelation::Disjoint: break;
 
-    case RegionRelation::Contained:
-        return { RegionRelation::Contained, cur_region };
+    case RegionRelation::Containing:
+        return { RegionRelation::Containing, cur_region };
 
-    case RegionRelation::Crossed: return { RegionRelation::Crossed, nullptr };
+    case RegionRelation::Overlapping:
+        if constexpr (allow_overlapping) {
+            break;
+        } else {
+            return { RegionRelation::Overlapping, nullptr };
+        }
 
     default: ZETA_Core_DebugUtils_Diag_Unreachable();
     }
 
-    for (size_t parent_rank{ RegionInfo::max_parent_rank - 1 };;) {
-        RegionInfo const* parent_region{ cur_region->parents[parent_rank] };
+    for (size_t ancestor_rank{ RegionInfo::ancestor_rank_max };;) {
+        RegionInfo const* ancestor_region{
+            cur_region->ancestors[ancestor_rank]
+        };
 
-        if (parent_region == nullptr) {
-            if (parent_rank == 0) {
+        if (ancestor_region == nullptr) {
+            if (ancestor_rank == 0) {
                 return { RegionRelation::Disjoint, nullptr };
             }
 
-            --parent_rank;
+            --ancestor_rank;
             continue;
         }
 
-        switch (check_relation(parent_region)) {
+        switch (check_relation(ancestor_region)) {
+        case RegionRelation::Overlapping:
+            if constexpr (!allow_overlapping) {
+                return { RegionRelation::Overlapping, nullptr };
+            }
+
+            [[fallthrough]];
+            // Redirect to Disjoint handling to continue searching for a
+            // containing region.
+
         case RegionRelation::Disjoint:
-            if (0 < parent_rank &&
-                parent_rank < RegionInfo::max_parent_rank - 1) {
-                --parent_rank;
+            if (0 < ancestor_rank &&
+                ancestor_rank < RegionInfo::ancestor_rank_max) {
+                --ancestor_rank;
             }
 
-            cur_region = parent_region;
+            cur_region = ancestor_region;
 
             break;
 
-        case RegionRelation::Contained:
-            if (parent_rank == 0) {
-                return { RegionRelation::Contained, parent_region };
+        case RegionRelation::Containing:
+            if (ancestor_rank == 0) {
+                return { RegionRelation::Containing, ancestor_region };
             }
 
-            --parent_rank;
+            --ancestor_rank;
 
             break;
-
-        case RegionRelation::Crossed:
-            return { RegionRelation::Crossed, nullptr };
 
         default: ZETA_Core_DebugUtils_Diag_Unreachable();
         }
@@ -200,20 +232,34 @@ lifecycle_sanity::LifecycleServer::FindDeepestContainingRegion(
 }
 
 constexpr lifecycle_sanity::RegionInfo const*
+lifecycle_sanity::LifecycleServer::FindContainingRegion(
+    this LifecycleServer const& self, void const* beg, size_t size) {
+    return self.FindContainingRegion_<true>(beg, size).second;
+}
+
+constexpr std::pair<lifecycle_sanity::RegionRelation,
+                    lifecycle_sanity::RegionInfo const*>
+lifecycle_sanity::LifecycleServer::FindValidContainingRegion(
+    this LifecycleServer const& self, void const* beg, size_t size) {
+    return self.FindContainingRegion_<false>(beg, size);
+}
+
+constexpr lifecycle_sanity::RegionInfo const*
 lifecycle_sanity::LifecycleServer::InsertRegion_(this LifecycleServer& self,
                                                  void const* beg, size_t size,
                                                  RegionLifeState life_state,
+                                                 unsigned long long token,
                                                  RegionInfo const* parent) {
-    std::array<RegionInfo const*, RegionInfo::max_parent_rank> parents;
+    std::array<RegionInfo const*, RegionInfo::ancestor_rank_max + 1> ancestors;
 
-    parents[0] = parent;
+    ancestors[0] = parent;
 
-    for (size_t parent_rank{ 1 }; parent_rank < RegionInfo::max_parent_rank;
-         ++parent_rank) {
-        parents[parent_rank] =
-            parents[parent_rank - 1] == nullptr
+    for (size_t ancestor_rank{ 1 };
+         ancestor_rank <= RegionInfo::ancestor_rank_max; ++ancestor_rank) {
+        ancestors[ancestor_rank] =
+            ancestors[ancestor_rank - 1] == nullptr
                 ? nullptr
-                : parents[parent_rank - 1]->parents[parent_rank - 1];
+                : ancestors[ancestor_rank - 1]->ancestors[ancestor_rank - 1];
     }
 
     auto p{ self.region_table_.insert(RegionInfo{
@@ -221,8 +267,9 @@ lifecycle_sanity::LifecycleServer::InsertRegion_(this LifecycleServer& self,
         .beg{ beg },
         .size{ size },
         .life_state{ life_state },
+        .token{ token },
         .depth{ parent == nullptr ? 0 : parent->depth + 1 },
-        .parents{ parents },
+        .ancestors{ ancestors },
         .children{},
     }) };
 
@@ -234,6 +281,7 @@ lifecycle_sanity::LifecycleServer::InsertRegion_(this LifecycleServer& self,
     {
         bool b{ self.region_ptr_to_region_table_iter_.insert({ region, iter })
                     .second };
+
         ZETA_Core_DebugUtils_Diag_PromiseAssert(b);
     }
 
@@ -241,6 +289,7 @@ lifecycle_sanity::LifecycleServer::InsertRegion_(this LifecycleServer& self,
         bool b{ self.region_id_to_region_table_iter_
                     .insert({ region->id, iter })
                     .second };
+
         ZETA_Core_DebugUtils_Diag_PromiseAssert(b);
     }
 
@@ -257,42 +306,53 @@ lifecycle_sanity::LifecycleServer::InsertRegion_(this LifecycleServer& self,
 
 constexpr lifecycle_sanity::RegionInfo const*
 lifecycle_sanity::LifecycleServer::DeclareMem(this LifecycleServer& self,
-                                              void const* beg_, size_t size) {
-    char const* beg{ static_cast<char const*>(beg_) };
-
+                                              void const* beg, size_t size,
+                                              unsigned long long token) {
     if (beg == nullptr && size == 0) { return nullptr; }
 
     ZETA_Core_DebugUtils_Diag_PromiseAssert(beg != nullptr);
     ZETA_Core_DebugUtils_Diag_PromiseAssert(0 < size);
 
-    auto [relation, parent]{ self.FindDeepestContainingRegion(beg, size) };
+    auto [relation, parent]{ self.FindValidContainingRegion(beg, size) };
 
-    ZETA_Core_DebugUtils_Diag_PromiseAssert(
-        relation == RegionRelation::Disjoint ||
-        relation == RegionRelation::Contained);
+    ZETA_Core_DebugUtils_Diag_PromiseAssert(relation !=
+                                            RegionRelation::Overlapping);
 
     ZETA_Core_DebugUtils_Diag_PromiseAssert(
         parent == nullptr || parent->life_state == RegionLifeState::Mem);
 
-    return self.InsertRegion_(beg, size, RegionLifeState::Mem, parent);
+    return self.InsertRegion_(beg, size, RegionLifeState::Mem, token, parent);
 }
 
 constexpr lifecycle_sanity::RegionInfo const*
 lifecycle_sanity::LifecycleServer::ConstructObj(
-    this LifecycleServer& self, void const* beg_, size_t size,
-    std::vector<std::pair<void const*, size_t>> const& sub_mem_regions) {
-    char const* beg{ static_cast<char const*>(beg_) };
+    this LifecycleServer& self, void const* beg, size_t size,
+    std::vector<std::pair<void const*, size_t>> const& sub_mem_regions,
+    unsigned long long token) {
+    void const* end{ ptr_utils::PtrByteInc(beg, size) };
 
-    auto [relation, parent]{ self.FindDeepestContainingRegion(beg, size) };
+    if (beg == nullptr && size == 0) {
+        for (auto [sub_mem_region_beg, sub_mem_region_size] : sub_mem_regions) {
+            ZETA_Core_DebugUtils_Diag_PromiseAssert(
+                sub_mem_region_beg == nullptr && sub_mem_region_size == 0);
+        }
+
+        return nullptr;
+    }
+
+    ZETA_Core_DebugUtils_Diag_PromiseAssert(beg != nullptr);
+    ZETA_Core_DebugUtils_Diag_PromiseAssert(0 < size);
+
+    auto [relation, parent]{ self.FindValidContainingRegion(beg, size) };
+
+    ZETA_Core_DebugUtils_Diag_PromiseAssert(relation !=
+                                            RegionRelation::Overlapping);
 
     ZETA_Core_DebugUtils_Diag_PromiseAssert(
-        relation == RegionRelation::Disjoint ||
-        relation == RegionRelation::Contained);
-
-    char const* end{ beg + size };
+        parent == nullptr || parent->life_state == RegionLifeState::Mem);
 
     {
-        char const* last_end{ beg };
+        void const* last_end{ beg };
 
         for (auto [sub_mem_region_beg, sub_mem_region_size] : sub_mem_regions) {
             if (sub_mem_region_beg == nullptr && sub_mem_region_size == 0) {
@@ -304,9 +364,8 @@ lifecycle_sanity::LifecycleServer::ConstructObj(
 
             ZETA_Core_DebugUtils_Diag_PromiseAssert(0 < sub_mem_region_size);
 
-            char const* sub_mem_region_end{ static_cast<char const*>(
-                                                sub_mem_region_beg) +
-                                            sub_mem_region_size };
+            void const* sub_mem_region_end{ ptr_utils::PtrByteInc(
+                sub_mem_region_beg, sub_mem_region_size) };
 
             ZETA_Core_DebugUtils_Diag_PromiseAssert(
                 detail::PtrLessEqual_(last_end, sub_mem_region_beg));
@@ -318,12 +377,12 @@ lifecycle_sanity::LifecycleServer::ConstructObj(
     }
 
     RegionInfo const* obj_region{ self.InsertRegion_(
-        beg, size, RegionLifeState::Obj, parent) };
+        beg, size, RegionLifeState::Obj, token, parent) };
 
     for (auto [sub_mem_region_beg, sub_mem_region_size] : sub_mem_regions) {
         if (sub_mem_region_beg != nullptr) {
             self.InsertRegion_(sub_mem_region_beg, sub_mem_region_size,
-                               RegionLifeState::Mem, obj_region);
+                               RegionLifeState::Mem, token, obj_region);
         }
     }
 
@@ -331,22 +390,28 @@ lifecycle_sanity::LifecycleServer::ConstructObj(
 }
 
 constexpr void lifecycle_sanity::LifecycleServer::RemoveRegion_(
-    this LifecycleServer& self, RegionTableIterator iter) {
+    this LifecycleServer& self, RegionTableIterator iter,
+    unsigned long long token) {
     ZETA_Core_DebugUtils_Diag_PromiseAssert(iter != self.region_table_.end());
 
     RegionInfo const* region{ &*iter };
 
+    ZETA_Core_DebugUtils_Diag_PromiseAssert(token == region->token);
+
     switch (region->life_state) {
     case RegionLifeState::Mem:
         ZETA_Core_DebugUtils_Diag_PromiseAssert(
-            region->parents[0] == nullptr ||
-            region->parents[0]->life_state == RegionLifeState::Mem);
+            region->ancestors[0] == nullptr ||
+            region->ancestors[0]->life_state == RegionLifeState::Mem);
 
         ZETA_Core_DebugUtils_Diag_PromiseAssert(region->children.empty());
 
         break;
     case RegionLifeState::Obj:
         for (RegionInfo const* region : region->children) {
+            ZETA_Core_DebugUtils_Diag_PromiseAssert(region->life_state ==
+                                                    RegionLifeState::Mem);
+
             ZETA_Core_DebugUtils_Diag_PromiseAssert(region->children.empty());
         }
 
@@ -360,7 +425,7 @@ constexpr void lifecycle_sanity::LifecycleServer::RemoveRegion_(
 
         ZETA_Core_DebugUtils_Diag_PromiseAssert(region->children.empty());
 
-        RegionInfo const* parent{ region->parents[0] };
+        RegionInfo const* parent{ region->ancestors[0] };
 
         if (parent != nullptr) {
             size_t cnt{ const_cast<RegionInfo*>(parent)->children.erase(
@@ -396,7 +461,8 @@ constexpr void lifecycle_sanity::LifecycleServer::RemoveRegion_(
 }
 
 constexpr void lifecycle_sanity::LifecycleServer::UndeclareMem(
-    this LifecycleServer& self, void const* beg, size_t size) {
+    this LifecycleServer& self, void const* beg, size_t size,
+    unsigned long long token) {
     auto iter{ self.FindRegion_(beg, size) };
 
     ZETA_Core_DebugUtils_Diag_PromiseAssert(iter != self.region_table_.end());
@@ -406,11 +472,12 @@ constexpr void lifecycle_sanity::LifecycleServer::UndeclareMem(
     ZETA_Core_DebugUtils_Diag_PromiseAssert(region->life_state ==
                                             RegionLifeState::Mem);
 
-    self.RemoveRegion_(iter);
+    self.RemoveRegion_(iter, token);
 }
 
 constexpr void lifecycle_sanity::LifecycleServer::UndeclareMem(
-    this LifecycleServer& self, identity_graph::Id region_id) {
+    this LifecycleServer& self, identity_graph::Id region_id,
+    unsigned long long token) {
     auto iter{
         FindAt(self.region_id_to_region_table_iter_, region_id)->second
     };
@@ -420,11 +487,12 @@ constexpr void lifecycle_sanity::LifecycleServer::UndeclareMem(
     ZETA_Core_DebugUtils_Diag_PromiseAssert(region->life_state ==
                                             RegionLifeState::Mem);
 
-    self.RemoveRegion_(iter);
+    self.RemoveRegion_(iter, token);
 }
 
 constexpr void lifecycle_sanity::LifecycleServer::DestructObj(
-    this LifecycleServer& self, identity_graph::Id region_id) {
+    this LifecycleServer& self, identity_graph::Id region_id,
+    unsigned long long token) {
     auto iter{
         FindAt(self.region_id_to_region_table_iter_, region_id)->second
     };
@@ -434,7 +502,7 @@ constexpr void lifecycle_sanity::LifecycleServer::DestructObj(
     ZETA_Core_DebugUtils_Diag_PromiseAssert(region->life_state ==
                                             RegionLifeState::Obj);
 
-    self.RemoveRegion_(iter);
+    self.RemoveRegion_(iter, token);
 }
 
 namespace lifecycle_sanity::detail {
@@ -449,11 +517,12 @@ inline std::unordered_map<ObjHook const*, ObjHookInfo_> obj_hook_table_;
 
 constexpr lifecycle_sanity::ObjHook::ObjHook(
     void const* beg, size_t size,
-    std::vector<std::pair<void const*, size_t>> const& sub_mem_regions) {
+    std::vector<std::pair<void const*, size_t>> const& sub_mem_regions,
+    unsigned long long token) {
     this->AssertIsNotConstructed();
 
-    RegionInfo const* region{ region_server.ConstructObj(beg, size,
-                                                         sub_mem_regions) };
+    RegionInfo const* region{ region_server.ConstructObj(
+        beg, size, sub_mem_regions, token) };
 
     ZETA_Core_DebugUtils_Diag_PromiseAssert(region != nullptr);
 
@@ -482,7 +551,7 @@ constexpr lifecycle_sanity::ObjHook::~ObjHook() {
 
     ZETA_Core_DebugUtils_Diag_PromiseAssert(region != nullptr);
 
-    region_server.DestructObj(region->id);
+    region_server.DestructObj(region->id, region->token);
 
     detail::obj_hook_table_.erase(iter);
 }
@@ -498,35 +567,6 @@ constexpr void lifecycle_sanity::ObjHook::AssertIsNotConstructed(
     ZETA_Core_DebugUtils_Diag_PromiseAssert(
         detail::obj_hook_table_.count(&self) == 0);
 }
-
-namespace lifecycle_sanity::detail {
-
-constexpr std::pair<void const*, size_t> GetStorageRegion_(void const* beg,
-                                                           size_t size) {
-    ZETA_Core_DebugUtils_Diag_PromiseAssert(beg != nullptr);
-
-    if (size == 0) { return { nullptr, 0 }; }
-
-    return { beg, size };
-}
-
-template <typename T>
-constexpr std::pair<void const*, size_t> GetFieldRegion_(meta::TypeWrapper<T>,
-                                                         void const* beg,
-                                                         size_t size) {
-    if (size == 0) { return { nullptr, 0 }; }
-
-    if constexpr (meta::IsReferenceType<T> ||
-                  meta::IsTriviallyConstructible<T>) {
-        return { nullptr, 0 };
-    } else {
-        ZETA_Core_DebugUtils_Diag_PromiseAssert(beg != nullptr);
-
-        return { beg, size };
-    }
-}
-
-}  // namespace lifecycle_sanity::detail
 
 #pragma pop_macro("FindAt_")
 #pragma pop_macro("FindAt")

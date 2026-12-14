@@ -32,7 +32,7 @@ struct RegionCompare {
 };
 
 struct RegionInfo {
-    static constexpr size_t max_parent_rank{ 4 };
+    static constexpr size_t ancestor_rank_max{ 3 };
 
     identity_graph::Id const id;
 
@@ -41,9 +41,11 @@ struct RegionInfo {
 
     RegionLifeState const life_state;
 
+    unsigned long long token;
+
     unsigned depth;
 
-    std::array<RegionInfo const*, max_parent_rank> const parents;
+    std::array<RegionInfo const*, ancestor_rank_max + 1> const ancestors;
 
     std::set<RegionInfo const*, RegionCompare> children;
 
@@ -54,15 +56,16 @@ static constexpr identity_graph::Id auto_gen_obj_id{ 1 };
 static_assert(auto_gen_obj_id < identity_graph::min_id);
 
 enum class RegionRelation {
-    Disjoint  = 0,
-    Contained = 1,
-    Crossed   = 2,
+    Disjoint    = 0,
+    Containing  = 1,
+    Overlapping = 2,
 };
 
 struct LifecycleServer {
-    std::set<RegionInfo, RegionCompare> region_table_;
+    using RegionTable         = std::set<RegionInfo, RegionCompare>;
+    using RegionTableIterator = RegionTable::iterator;
 
-    using RegionTableIterator = decltype(region_table_)::iterator;
+    RegionTable region_table_;
 
     std::unordered_map<RegionInfo const*, RegionTableIterator>
         region_ptr_to_region_table_iter_;
@@ -80,33 +83,51 @@ struct LifecycleServer {
     constexpr RegionInfo const* FindRegion(this LifecycleServer const& self,
                                            void const* beg, size_t size);
 
+    constexpr RegionInfo const* FindRegion(this LifecycleServer const& self,
+                                           void const* beg, size_t size,
+                                           unsigned long long token);
+
+    template <bool allow_overlapping>
     constexpr std::pair<RegionRelation, RegionInfo const*>
-    FindDeepestContainingRegion(this LifecycleServer const& self,
-                                void const* beg, size_t size);
+    FindContainingRegion_(this LifecycleServer const& self, void const* beg,
+                          size_t size);
+
+    constexpr RegionInfo const* FindContainingRegion(
+        this LifecycleServer const& self, void const* beg, size_t size);
+
+    constexpr std::pair<RegionRelation, RegionInfo const*>
+    FindValidContainingRegion(this LifecycleServer const& self, void const* beg,
+                              size_t size);
 
     constexpr RegionInfo const* InsertRegion_(this LifecycleServer& self,
                                               void const* beg, size_t size,
                                               RegionLifeState life_state,
+                                              unsigned long long token,
                                               RegionInfo const* parent);
 
     constexpr RegionInfo const* DeclareMem(this LifecycleServer& self,
-                                           void const* beg, size_t size);
+                                           void const* beg, size_t size,
+                                           unsigned long long token);
 
     constexpr RegionInfo const* ConstructObj(
         this LifecycleServer& self, void const* beg, size_t size,
-        std::vector<std::pair<void const*, size_t>> const& sub_mem_regions);
+        std::vector<std::pair<void const*, size_t>> const& sub_mem_regions,
+        unsigned long long token);
 
     constexpr void RemoveRegion_(this LifecycleServer& self,
-                                 RegionTableIterator iter);
+                                 RegionTableIterator iter,
+                                 unsigned long long token);
 
     constexpr void UndeclareMem(this LifecycleServer& self, void const* beg,
-                                size_t size);
+                                size_t size, unsigned long long token);
 
     constexpr void UndeclareMem(this LifecycleServer& self,
-                                identity_graph::Id mem_id);
+                                identity_graph::Id mem_id,
+                                unsigned long long token);
 
     constexpr void DestructObj(this LifecycleServer& self,
-                               identity_graph::Id obj_id);
+                               identity_graph::Id obj_id,
+                               unsigned long long token);
 };
 
 inline LifecycleServer region_server;
@@ -116,7 +137,8 @@ struct ObjHook {
 
     constexpr ObjHook(
         void const* beg, size_t size,
-        std::vector<std::pair<void const*, size_t>> const& sub_mem_regions);
+        std::vector<std::pair<void const*, size_t>> const& sub_mem_regions,
+        unsigned long long token);
 
     constexpr ~ObjHook();
 
@@ -128,26 +150,18 @@ struct ObjHook {
     constexpr void AssertIsNotConstructed(this ObjHook const& self);
 };
 
-namespace detail {
-
-constexpr std::pair<void const*, size_t> GetStorageRegion_(void const* beg,
-                                                           size_t size);
-
-template <typename T>
-constexpr std::pair<void const*, size_t> GetFieldRegion_(meta::TypeWrapper<T>,
-                                                         void const* beg,
-                                                         size_t size);
-
-}  // namespace detail
-
-#define ZETA_Core_DebugUtils_LifecycleSanity_ObjHook_StorageMember(       \
-    member_name)                                                          \
-    zeta::core::debug_utils::lifecycle_sanity::detail::GetStorageRegion_( \
-        &this->member_name, sizeof(this->member_name))
-
-#define ZETA_Core_DebugUtils_LifecycleSanity_ObjHook_FieldMember(member_name) \
-    zeta::core::debug_utils::lifecycle_sanity::detail::GetFieldRegion_(       \
-        zeta::core::meta::TypeWrapper<decltype(this->member_name)>{},         \
-        &this->member_name, sizeof(this->member_name))
+#define ZETA_Core_DebugUtils_LifecycleSanity_ObjHook_DeclareMember( \
+    member_name)                                                    \
+    [this] -> std::pair<void const*, size_t> {                      \
+        ZETA_Core_Unused(this);                                     \
+                                                                    \
+        if constexpr (zeta::core::meta::IsReferenceType<            \
+                          decltype(this->member_name)>) {           \
+            return { nullptr, 0 };                                  \
+        } else {                                                    \
+            return { __builtin_addressof(this->member_name),        \
+                     sizeof(this->member_name) };                   \
+        }                                                           \
+    }()
 
 }  // namespace zeta::core::debug_utils::lifecycle_sanity

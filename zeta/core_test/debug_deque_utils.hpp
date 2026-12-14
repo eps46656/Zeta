@@ -5,44 +5,41 @@
 #include <zeta/core/debug_utils/diag.ipp>
 #include <zeta/core/seq_cntr.hpp>
 #include <zeta/core/seq_cntr.ipp>
+#include <zeta/core/seq_endpoint.ipp>
+#include <zeta/core_test/random.hpp>
 #include <zeta/core_test/seq_cntr_utils.hpp>
 
 namespace zeta::core_test::debug_deque_utils {
 
 template <typename Elem>
-using DebugDeque = core::debug_deque::Cntr<Elem>;
+constexpr core::debug_deque::Cntr<Elem>* Create() {
+    auto* dd{ new core::debug_deque::Cntr<Elem>{} };
 
-template <typename Elem>
-struct Pack {
-    DebugDeque<Elem> debug_deque;
-};
+    static_assert(core::seq_cntr::IsSeqCntr<core::debug_deque::Cntr<Elem>>);
 
-template <typename Elem>
-constexpr core::poly_seq_cntr::Cntr<Elem> Create() {
-    Pack<Elem>* pack{ new Pack<Elem>{} };
-
-    auto* dd{ &pack->debug_deque };
-
-    static_assert(core::seq_cntr::IsSeqCntr<DebugDeque<Elem>>);
-
-    seq_cntr_utils::AddSanitizeFunc(dd, [](void const* dd_) {
-        DebugDeque<Elem> const* dd{ static_cast<DebugDeque<Elem> const*>(dd_) };
-
-        if (dd == nullptr) { return; }
-    });
+    seq_cntr_utils::AddSanityCheckFunc(dd, [](void const*) {});
 
     seq_cntr_utils::AddDestroyFunc(dd, [](void* dd_) {
-        DebugDeque<Elem>* dd{ static_cast<DebugDeque<Elem>*>(dd_) };
+        auto* dd{ static_cast<core::debug_deque::Cntr<Elem>*>(dd_) };
 
         if (dd_ == nullptr) { return; }
 
-        Pack<Elem>* pack{ ZETA_Core_MemberToStruct(Pack<Elem>, debug_deque,
-                                                   dd) };
-
-        delete pack;
+        delete dd;
     });
 
-    return *dd;
+    return dd;
+}
+
+template <typename Elem>
+constexpr core::debug_deque::Cntr<Elem>* FuzzingCreate(
+    random::RandomContext& random_context, size_t elem_cnt) {
+    auto* dd{ (Create<Elem>)() };
+
+    core::seq_cntr::PushR(
+        *dd, elem_cnt, seq_cntr_utils::RandomProvider<Elem>{ random_context },
+        nullptr, nullptr);
+
+    return dd;
 }
 
 }  // namespace zeta::core_test::debug_deque_utils

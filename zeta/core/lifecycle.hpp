@@ -16,6 +16,8 @@ namespace zeta::core::lifecycle {
 
 struct InternalConstructTag {};
 
+struct DirectConstructTag {};
+
 namespace detail {
 
 template <typename... Args>
@@ -113,6 +115,9 @@ enum struct StorageSemantics : unsigned char {
     RightObj,
     ConstRightObj,
 };
+
+constexpr struct DynamicStorageViewTag {
+} dynamic_storage_view_tag;
 
 template <typename T>
 concept IsStorageSemanticsType = meta::IsSame<T, StorageSemantics>;
@@ -317,7 +322,7 @@ struct StorageView {
 
     meta::ConditionalAddConst<IsConstStorageSemantics<semantics>, Obj>* ptr;
 
-    constexpr StorageView(Obj* ptr);
+    constexpr StorageView(Obj* from_ptr);
 
     template <meta::IsObjectType FromObj>
     constexpr StorageView(FromObj* from_ptr);
@@ -330,14 +335,11 @@ struct StorageView {
 
     static constexpr bool IsNull();
 
+    template <StorageSemantics to_semantics = semantics>
     constexpr decltype(auto) GetRef(this StorageView const& self)
-        requires(semantics == StorageSemantics::DestructingObjToMem ||
-                 semantics == StorageSemantics::LeftObj ||
-                 semantics == StorageSemantics::ConstLeftObj ||
-                 semantics == StorageSemantics::RightObj ||
-                 semantics == StorageSemantics::ConstRightObj);
+        requires((IsStorageSemanticsConvertible)(semantics, to_semantics));
 
-    template <StorageSemantics to_semantics>
+    template <StorageSemantics to_semantics = semantics>
     constexpr StorageView<to_semantics, Obj> ToStatic(
         this StorageView const& self)
         requires((IsStorageSemanticsConvertible)(semantics, to_semantics));
@@ -372,17 +374,28 @@ struct StorageView<StorageSemantics::Null, Obj_> {
 
     constexpr StorageView() = default;
 
+    constexpr StorageView(Obj* from_ptr);
+
+    template <meta::IsObjectType FromObj>
+    constexpr StorageView(FromObj* from_ptr);
+
     constexpr StorageView(StorageView const& from_view) = default;
 
     constexpr StorageView(DynamicStorageView<Obj> const& from_view);
 
     static constexpr bool IsNull();
 
-    template <StorageSemantics to_semantics>
+    template <StorageSemantics to_semantics = StorageSemantics::Null>
     static constexpr StorageView<to_semantics, Obj> ToStatic()
         requires(to_semantics == StorageSemantics::Null);
 
     static constexpr DynamicStorageView<Obj> ToDynamic();
+
+    constexpr StorageView& operator=(this StorageView const& self,
+                                     StorageView const& from_view) = default;
+
+    constexpr StorageView& operator=(this StorageView const& self,
+                                     DynamicStorageView<Obj> const& from_view);
 
     friend constexpr bool operator==(StorageView const& lhs,
                                      StorageView const& rhs) = default;
@@ -390,7 +403,7 @@ struct StorageView<StorageSemantics::Null, Obj_> {
     friend constexpr bool operator!=(StorageView const& lhs,
                                      StorageView const& rhs) = default;
 
-    constexpr void AssertIsValid(this StorageView const& self);
+    static constexpr void AssertIsValid();
 };
 
 template <meta::IsNonConstObjectType Obj_>
@@ -412,8 +425,11 @@ struct DynamicStorageView {
 
     constexpr bool IsNull(this DynamicStorageView const& self);
 
-    template <StorageSemantics semantics>
-    constexpr StorageView<semantics, Obj> ToStatic(
+    template <StorageSemantics to_semantics>
+    constexpr decltype(auto) GetRef(this DynamicStorageView const& self);
+
+    template <StorageSemantics to_semantics>
+    constexpr StorageView<to_semantics, Obj> ToStatic(
         this DynamicStorageView const& self);
 
     template <StorageSemantics from_semantics,
@@ -426,6 +442,12 @@ struct DynamicStorageView {
     constexpr DynamicStorageView& operator=(
         this DynamicStorageView& self,
         DynamicStorageView<FromObj> const& from_view);
+
+    friend constexpr bool operator==(DynamicStorageView const& lhs,
+                                     DynamicStorageView const& rhs) = default;
+
+    friend constexpr bool operator!=(DynamicStorageView const& lhs,
+                                     DynamicStorageView const& rhs) = default;
 
     constexpr void AssertIsValid(this DynamicStorageView const& self);
 };

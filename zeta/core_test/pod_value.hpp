@@ -46,11 +46,12 @@ namespace zeta::core_test {
 
 template <>
 struct random::RandomCore<PODValue> {
-    static PODValue F() {
+    static PODValue F(RandomContext& random_context) {
         PODValue ret;
 
         for (size_t i{ 0 }; i < PODValue::width; ++i) {
-            ret.data[i] = GenUniformRandomInt<unsigned char>(0, 255);
+            ret.data[i] =
+                (GenUniformRandomInt<unsigned char>)(random_context, 0, 255);
         }
 
         return ret;

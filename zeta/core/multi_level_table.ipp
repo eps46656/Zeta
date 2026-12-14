@@ -37,6 +37,18 @@ namespace zeta::core {
 
 namespace multi_level_table::detail {
 
+constexpr unsigned long long nav_node_lifecycle_sanity_token_{
+    0xD2354B750CF8CAA4
+};
+
+constexpr unsigned long long data_node_lifecycle_sanity_token_{
+    0x36C52EC4DA953C6A
+};
+
+constexpr unsigned long long table_lifecycle_sanity_token_{
+    0x8AFB0E5B09B8AD2B
+};
+
 template <integral::IsUnsignedIntegralType ActiveMap>
 constexpr bool TestActiveMap_(ActiveMap active_map, BranchNum idx) {
     return (active_map & (static_cast<ActiveMap>(1)
@@ -81,6 +93,7 @@ constexpr multi_level_table::NavNode<ActiveMap>::NavNode(
           this,
           detail::GetNavNodeSize_(branch_num, meta::TypeWrapper<ActiveMap>{}),
           {},
+          detail::nav_node_lifecycle_sanity_token_,
       },
 #endif
       active_map{ 0 } {
@@ -133,6 +146,7 @@ constexpr multi_level_table::DataNode<ActiveMap, Elem>::DataNode(
           detail::GetDataNodeSize_(branch_num, meta::TypeWrapper<ActiveMap>{},
                                    meta::TypeWrapper<Elem>{}),
           {},
+          detail::data_node_lifecycle_sanity_token_,
       },
 #endif
       active_map{ 0 } {
@@ -199,9 +213,10 @@ constexpr multi_level_table::Table<TableTplArgList>::Table(
               this,
               sizeof(*this),
               {
-                  ZETA_Core_DebugUtils_LifecycleSanity_ObjHook_FieldMember(
+                  ZETA_Core_DebugUtils_LifecycleSanity_ObjHook_DeclareMember(
                       nav_node_alctr_like),
               },
+              detail::table_lifecycle_sanity_token_,
           },
 #endif
           .level{ level },
@@ -233,9 +248,12 @@ constexpr multi_level_table::Table<TableTplArgList>::Table(
               this,
               sizeof(*this),
               {
-                  ZETA_Core_DebugUtils_LifecycleSanity_ObjHook_FieldMember(
+                  ZETA_Core_DebugUtils_LifecycleSanity_ObjHook_DeclareMember(
                       nav_node_alctr_like),
+                  ZETA_Core_DebugUtils_LifecycleSanity_ObjHook_DeclareMember(
+                      data_node_alctr_like),
               },
+              detail::table_lifecycle_sanity_token_,
           },
 #endif
           .level{ level },
@@ -268,9 +286,10 @@ constexpr multi_level_table::Table<TableTplArgList>::Table(
               this,
               sizeof(*this),
               {
-                  ZETA_Core_DebugUtils_LifecycleSanity_ObjHook_StorageMember(
+                  ZETA_Core_DebugUtils_LifecycleSanity_ObjHook_DeclareMember(
                       nav_node_alctr_like),
               },
+              detail::table_lifecycle_sanity_token_,
           },
 #endif
 
@@ -315,11 +334,12 @@ constexpr multi_level_table::Table<TableTplArgList>::Table(
               this,
               sizeof(*this),
               {
-                  ZETA_Core_DebugUtils_LifecycleSanity_ObjHook_StorageMember(
+                  ZETA_Core_DebugUtils_LifecycleSanity_ObjHook_DeclareMember(
                       nav_node_alctr_like),
-                  ZETA_Core_DebugUtils_LifecycleSanity_ObjHook_StorageMember(
+                  ZETA_Core_DebugUtils_LifecycleSanity_ObjHook_DeclareMember(
                       data_node_alctr_like),
               },
+              detail::table_lifecycle_sanity_token_,
           },
 #endif
           .level{ level },
@@ -355,7 +375,7 @@ constexpr multi_level_table::Table<TableTplArgList>::Table(
 
 template <TableTplParamList>
 constexpr multi_level_table::Table<TableTplArgList>::~Table() {
-    if (0 < this->level == 0) {
+    if (0 < this->level) {
         this->EraseAll(seq_endpoint::acceptor::BasicAcceptor{});
     }
 }

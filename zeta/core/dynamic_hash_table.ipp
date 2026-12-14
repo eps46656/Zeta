@@ -99,8 +99,8 @@ constexpr dynamic_hash_table::Node<Elem>::Node()
           this,
           sizeof(Node),
           {
-              ZETA_Core_DebugUtils_LifecycleSanity_ObjHook_FieldMember(lln),
-              ZETA_Core_DebugUtils_LifecycleSanity_ObjHook_FieldMember(ghtn),
+              ZETA_Core_DebugUtils_LifecycleSanity_ObjHook_DeclareMember(lln),
+              ZETA_Core_DebugUtils_LifecycleSanity_ObjHook_DeclareMember(ghtn),
           },
       } {}
 

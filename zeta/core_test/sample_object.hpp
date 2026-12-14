@@ -11,6 +11,12 @@
 
 namespace zeta::core_test::sample_object {
 
+namespace detail {
+
+constexpr unsigned long long lifecycle_sanity_token_{ 0x2E7253C719564DCD };
+
+}
+
 struct Statictics {
     size_t default_construct{ 0 };
 
@@ -53,6 +59,16 @@ struct Statictics {
     }
 };
 
+template <size_t width>
+constexpr void Transform(std::array<unsigned char, width>& data, size_t salt) {
+    std::hash<size_t> hasher;
+
+    for (unsigned char& elem : data) {
+        elem = static_cast<unsigned char>(
+            hasher(static_cast<size_t>(elem) + salt));
+    }
+}
+
 struct SampleObject {
     static constexpr size_t width{ 7 };
 
@@ -72,13 +88,14 @@ struct SampleObject {
 #define ObjHookInitList                                                        \
     this, sizeof(*this),                                                       \
         {                                                                      \
-            ZETA_Core_DebugUtils_LifecycleSanity_ObjHook_FieldMember(          \
+            ZETA_Core_DebugUtils_LifecycleSanity_ObjHook_DeclareMember(        \
                 pre_padding),                                                  \
-            ZETA_Core_DebugUtils_LifecycleSanity_ObjHook_StorageMember(data1), \
-            ZETA_Core_DebugUtils_LifecycleSanity_ObjHook_StorageMember(data2), \
-            ZETA_Core_DebugUtils_LifecycleSanity_ObjHook_FieldMember(          \
+            ZETA_Core_DebugUtils_LifecycleSanity_ObjHook_DeclareMember(data1), \
+            ZETA_Core_DebugUtils_LifecycleSanity_ObjHook_DeclareMember(data2), \
+            ZETA_Core_DebugUtils_LifecycleSanity_ObjHook_DeclareMember(        \
                 post_padding),                                                 \
-        },
+        },                                                                     \
+        detail::lifecycle_sanity_token_,
 
     constexpr SampleObject() : obj_hook{ ObjHookInitList } {
         this->obj_hook.AssertIsConstructed();
@@ -114,8 +131,8 @@ struct SampleObject {
         this->data1 = rhs.data1;
         this->data2 = rhs.data2;
 
-        rhs.data1 = random::GenRandom<decltype(rhs.data1)>();
-        rhs.data2 = random::GenRandom<decltype(rhs.data2)>();
+        (Transform)(rhs.data1, 0x1234);
+        (Transform)(rhs.data2, 0x5678);
     }
 
     constexpr SampleObject& operator=(SampleObject const& rhs) {
@@ -147,8 +164,8 @@ struct SampleObject {
         this->data1 = rhs.data1;
         this->data2 = rhs.data2;
 
-        rhs.data1 = random::GenRandom<decltype(rhs.data1)>();
-        rhs.data2 = random::GenRandom<decltype(rhs.data2)>();
+        (Transform)(rhs.data1, 0x1234);
+        (Transform)(rhs.data2, 0x5678);
 
         return *this;
     }
@@ -180,15 +197,18 @@ namespace zeta::core_test {
 
 template <>
 struct random::RandomCore<sample_object::SampleObject> {
-    static sample_object::SampleObject F() {
+    static sample_object::SampleObject F(
+        random::RandomContext& random_context) {
         sample_object::SampleObject ret;
 
         for (size_t i{ 0 }; i < sample_object::SampleObject::width; ++i) {
-            ret.data1[i] = GenUniformRandomInt<unsigned char>(0, 255);
+            ret.data1[i] =
+                (GenUniformRandomInt<unsigned char>)(random_context, 0, 255);
         }
 
         for (size_t i{ 0 }; i < sample_object::SampleObject::width; ++i) {
-            ret.data2[i] = (GenUniformRandomInt<unsigned char>)(0, 255);
+            ret.data2[i] =
+                (GenUniformRandomInt<unsigned char>)(random_context, 0, 255);
         }
 
         return ret;

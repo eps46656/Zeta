@@ -1542,7 +1542,7 @@ struct DequeSeqEndpoint {
 
             self.deque.pop_front();
 
-            dst.ptr = zeta::core::utils::PtrInc(dst.ptr, elem_stride);
+            dst.ptr = zeta::core::ptr_utils::PtrByteInc(dst.ptr, elem_stride);
         }
 
         return transfer_elem_cnt;
@@ -1562,7 +1562,7 @@ struct DequeSeqEndpoint {
                 zeta::core::lifecycle::LeftObjView<T>{ &self.deque.back() },
                 src);
 
-            src.ptr = zeta::core::utils::PtrInc(src.ptr, elem_stride);
+            src.ptr = zeta::core::ptr_utils::PtrByteInc(src.ptr, elem_stride);
         }
 
         return transfer_elem_cnt;

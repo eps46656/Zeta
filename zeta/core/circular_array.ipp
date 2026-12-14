@@ -4,6 +4,7 @@
 #include <zeta/core/comparison.hpp>
 #include <zeta/core/comparison_utils.ipp>
 #include <zeta/core/debug_utils/diag.ipp>
+#include <zeta/core/debug_utils/lifecycle_sanity.ipp>
 #include <zeta/core/debug_utils/revision.ipp>
 #include <zeta/core/define.hpp>
 #include <zeta/core/integral.hpp>
@@ -51,7 +52,8 @@ constexpr Elem* circular_array::ReferElem(Elem* data, size_t elem_stride,
 
     size_t k{ rot + idx };
 
-    return utils::PtrInc(data, elem_stride * (k < slot_cnt ? k : k - slot_cnt));
+    return ptr_utils::PtrByteInc(
+        data, elem_stride * (k < slot_cnt ? k : k - slot_cnt));
 }
 
 constexpr size_t circular_array::GetLongestContPred(size_t elem_cnt,
@@ -83,6 +85,10 @@ constexpr size_t circular_array::GetLongestContSucr(size_t elem_cnt,
 }
 
 namespace circular_array::detail {
+
+constexpr unsigned long long data_lifecycle_sanity_token_{ 0x2F1A55B0BE06E719 };
+
+constexpr unsigned long long elem_lifecycle_sanity_token_{ 0xAC5C479C78946D39 };
 
 template <meta::IsObjectType Elem>
 constexpr void CheckCntr_  // NOLINT(misc-use-internal-linkage)
@@ -176,8 +182,9 @@ constexpr void DataTransfer_(meta::ValueWrapper<Direction_, direction>,
 
         if constexpr (direction == Direction_::L) {
             for (size_t i{ cur_cnt }; 0 < i;
-                 --i, dst_iter = utils::PtrDec(dst_iter, dst_elem_stride),
-                      src_iter = utils::PtrDec(src_iter, src_elem_stride)) {
+                 --i,
+                 dst_iter = ptr_utils::PtrByteDec(dst_iter, dst_elem_stride),
+                 src_iter = ptr_utils::PtrByteDec(src_iter, src_elem_stride)) {
                 lifecycle::StorageTransfer(DstStorageView{ dst_iter },
                                            SrcStorageView{ src_iter });
             }
@@ -186,8 +193,9 @@ constexpr void DataTransfer_(meta::ValueWrapper<Direction_, direction>,
             src_idx -= cur_cnt;
         } else if constexpr (direction == Direction_::R) {
             for (size_t i{ cur_cnt }; 0 < i;
-                 --i, dst_iter = utils::PtrInc(dst_iter, dst_elem_stride),
-                      src_iter = utils::PtrInc(src_iter, src_elem_stride)) {
+                 --i,
+                 dst_iter = ptr_utils::PtrByteInc(dst_iter, dst_elem_stride),
+                 src_iter = ptr_utils::PtrByteInc(src_iter, src_elem_stride)) {
                 lifecycle::StorageTransfer(DstStorageView{ dst_iter },
                                            SrcStorageView{ src_iter });
             }
@@ -214,7 +222,7 @@ constexpr void EndpointTransfer_(EndpointTag, StorageView data,
         size_t cur_cnt{ comparison_utils::BasicMin(
             cnt, (GetLongestContSucr)(elem_cnt, slot_cnt, rot, beg)) };
 
-        auto elem{ (ReferElem)(data.ptr, elem_stride, slot_cnt, rot, beg) };
+        auto* elem{ (ReferElem)(data.ptr, elem_stride, slot_cnt, rot, beg) };
 
         if constexpr (meta::IsSame<EndpointTag, seq_endpoint::acceptor::Tag>) {
             seq_endpoint::acceptor::Transfer(

@@ -69,7 +69,7 @@ struct ReadCircularArrayAcceptor {
 
         for (size_t i{ 0 }; i < cnt; ++i) {
             self.reader(*src.ptr);
-            src.ptr = zeta::core::utils::PtrInc(src.ptr, elem_stride);
+            src.ptr = zeta::core::ptr_utils::PtrByteInc(src.ptr, elem_stride);
         }
 
         self.acc_cnt += cnt;

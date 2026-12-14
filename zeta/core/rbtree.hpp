@@ -32,6 +32,11 @@ constexpr unsigned GetColor(Node* n);
 template <IsNode Node>
 constexpr void SetColor(Node* n, unsigned color);
 
+template <IsNode Node, bin_tree::Direction dir>
+constexpr Node* Insert(Node* pos, meta::ValueWrapper<bin_tree::Direction, dir>,
+                       Node* n)
+    requires(dir == bin_tree::Direction::L || dir == bin_tree::Direction::R);
+
 template <IsNode Node>
 constexpr Node* InsertL(Node* pos, Node* n);
 
@@ -40,12 +45,6 @@ constexpr Node* InsertR(Node* pos, Node* n);
 
 template <IsNode Node>
 constexpr Node* Insert(Node* pos_l, Node* pos_r, Node* n);
-
-template <IsNode Node>
-constexpr Node* GeneralInsertL(Node* root, Node* pos, Node* n);
-
-template <IsNode Node>
-constexpr Node* GeneralInsertR(Node* root, Node* pos, Node* n);
 
 template <IsNode Node>
 constexpr Node* Extract(Node* pos);

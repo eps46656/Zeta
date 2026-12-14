@@ -20,35 +20,46 @@ ZETA_Core_ClangdPreambleBarrier;
 
 namespace zeta::core {
 
-template <NodeTplParamList>
-    requires(!acc_size_en)
-constexpr basic_bin_tree_node::NodeBase<NodeTplArgList>::NodeBase()
+namespace basic_bin_tree_node::detail {
+
+constexpr unsigned long long lifecycle_sanity_token_{ 0xC6361D69B34ACCB4 };
+
+}
+
+template <ptr_utils::IsLink Link, bool p_color_en, bool l_color_en,
+          bool r_color_en, basic_bin_tree_node::PrimaryColor primary_color>
+constexpr basic_bin_tree_node::NodeStorage<Link, p_color_en, l_color_en,
+                                           r_color_en, false,
+                                           primary_color>::NodeStorage()
 #if ZETA_Core_DebugEnable
     : obj_hook{
           this,
           sizeof(*this),
           {
-              ZETA_Core_DebugUtils_LifecycleSanity_ObjHook_FieldMember(p),
-              ZETA_Core_DebugUtils_LifecycleSanity_ObjHook_FieldMember(l),
-              ZETA_Core_DebugUtils_LifecycleSanity_ObjHook_FieldMember(r),
+              ZETA_Core_DebugUtils_LifecycleSanity_ObjHook_DeclareMember(p),
+              ZETA_Core_DebugUtils_LifecycleSanity_ObjHook_DeclareMember(l),
+              ZETA_Core_DebugUtils_LifecycleSanity_ObjHook_DeclareMember(r),
           },
       }
 #endif
 {
 }
 
-template <NodeTplParamList>
-    requires(acc_size_en)
-constexpr basic_bin_tree_node::NodeBase<NodeTplArgList>::NodeBase()
+template <ptr_utils::IsLink Link, bool p_color_en, bool l_color_en,
+          bool r_color_en, basic_bin_tree_node::PrimaryColor primary_color>
+constexpr basic_bin_tree_node::NodeStorage<Link, p_color_en, l_color_en,
+                                           r_color_en, true,
+                                           primary_color>::NodeStorage()
 #if ZETA_Core_DebugEnable
     : obj_hook{
           this,
           sizeof(*this),
           {
-              ZETA_Core_DebugUtils_LifecycleSanity_ObjHook_FieldMember(p),
-              ZETA_Core_DebugUtils_LifecycleSanity_ObjHook_FieldMember(l),
-              ZETA_Core_DebugUtils_LifecycleSanity_ObjHook_FieldMember(r),
+              ZETA_Core_DebugUtils_LifecycleSanity_ObjHook_DeclareMember(p),
+              ZETA_Core_DebugUtils_LifecycleSanity_ObjHook_DeclareMember(l),
+              ZETA_Core_DebugUtils_LifecycleSanity_ObjHook_DeclareMember(r),
           },
+          detail::lifecycle_sanity_token_,
       }
 #endif
 {
@@ -159,7 +170,7 @@ constexpr size_t basic_bin_tree_node::Node<NodeTplArgList>::GetNullAccSize(
 template <NodeTplParamList>
 constexpr basic_bin_tree_node::Node<NodeTplArgList>*
 basic_bin_tree_node::Node<NodeTplArgList>::GetPPtr(this Node& self) {
-    auto m{ static_cast<Node*>(self.p.GetPtr(alignof(Node), &self)) };
+    auto* m{ static_cast<Node*>(self.p.GetPtr(alignof(Node), &self)) };
 
     if constexpr (is_rel_link || p_color_en) {
         if (m == &self) { return nullptr; }
@@ -171,7 +182,7 @@ basic_bin_tree_node::Node<NodeTplArgList>::GetPPtr(this Node& self) {
 template <NodeTplParamList>
 constexpr basic_bin_tree_node::Node<NodeTplArgList>*
 basic_bin_tree_node::Node<NodeTplArgList>::GetLPtr(this Node& self) {
-    auto m{ static_cast<Node*>(self.l.GetPtr(alignof(Node), &self)) };
+    auto* m{ static_cast<Node*>(self.l.GetPtr(alignof(Node), &self)) };
 
     if constexpr (is_rel_link || l_color_en) {
         if (m == &self) { return nullptr; }
@@ -183,7 +194,7 @@ basic_bin_tree_node::Node<NodeTplArgList>::GetLPtr(this Node& self) {
 template <NodeTplParamList>
 constexpr basic_bin_tree_node::Node<NodeTplArgList>*
 basic_bin_tree_node::Node<NodeTplArgList>::GetRPtr(this Node& self) {
-    auto m{ static_cast<Node*>(self.r.GetPtr(alignof(Node), &self)) };
+    auto* m{ static_cast<Node*>(self.r.GetPtr(alignof(Node), &self)) };
 
     if constexpr (is_rel_link || r_color_en) {
         if (m == &self) { return nullptr; }
