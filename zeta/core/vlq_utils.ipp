@@ -10,8 +10,9 @@ namespace zeta::core {
 
 namespace vlq_utils::detail {
 
-template <integral::IsUnsignedIntegralType UnitIntegral, size_t UnitWidth,
-          seq_endpoint::provider::IsProvider<UnitIntegral> InnerProvider>
+template <
+    integral::IsUnsignedIntegralType UnitIntegral, size_t UnitWidth,
+    seq_endpoint::provider::IsProviderInstOrRef<UnitIntegral> InnerProvider>
 struct Provider_ {
     static_assert(2 <= UnitWidth);
     static_assert(UnitWidth <= integral::WidthOf<UnitIntegral>);
@@ -79,8 +80,9 @@ struct Provider_ {
     }
 };
 
-template <integral::IsUnsignedIntegralType UnitIntegral, size_t UnitWidth,
-          seq_endpoint::acceptor::IsAcceptor<UnitIntegral> InnerAcceptor>
+template <
+    integral::IsUnsignedIntegralType UnitIntegral, size_t UnitWidth,
+    seq_endpoint::acceptor::IsAcceptorInstOrRef<UnitIntegral> InnerAcceptor>
 struct Acceptor_ {
     static_assert(2 <= UnitWidth);
     static_assert(UnitWidth <= integral::WidthOf<UnitIntegral>);
@@ -168,7 +170,7 @@ constexpr size_t vlq_utils::EstimateEncodedUnitCnt(
 template <integral_endec::IsEndiannessLike EndiannessLike,
           integral::IsUnsignedIntegralType UnitIntegral, size_t UnitWidth,
           integral::IsIntegralType SrcIntegral,
-          seq_endpoint::acceptor::IsAcceptor<UnitIntegral> Acceptor>
+          seq_endpoint::acceptor::IsAcceptorInstOrRef<UnitIntegral> Acceptor>
     requires requires {
         requires 2 <= UnitWidth;
         requires UnitWidth <= integral::WidthOf<UnitIntegral>;
@@ -202,7 +204,7 @@ constexpr void vlq_utils::Encode(
 template <integral_endec::IsEndiannessLike EndiannessLike,
           integral::IsUnsignedIntegralType UnitIntegral, size_t UnitWidth,
           integral::IsIntegralType DstIntegral,
-          seq_endpoint::provider::IsProvider<UnitIntegral> Provider>
+          seq_endpoint::provider::IsProviderInstOrRef<UnitIntegral> Provider>
     requires requires {
         requires 2 <= UnitWidth;
         requires UnitWidth <= integral::WidthOf<UnitIntegral>;

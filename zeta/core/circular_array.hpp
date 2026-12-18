@@ -8,13 +8,6 @@
 #include <zeta/core/seq_cntr.hpp>
 #include <zeta/core/seq_endpoint.hpp>
 
-ZETA_Core_ClangdPreambleBarrier;
-
-#if ZETA_Core_Editor
-#pragma push_macro("ZETA_Core_DebugEnable")
-#define ZETA_Core_DebugEnable 1
-#endif
-
 namespace zeta::core::circular_array {
 
 struct Cursor {
@@ -60,15 +53,27 @@ struct IsCntrImpl_<Cntr<Elem>> {
 template <typename T>
 concept IsCntr = detail::IsCntrImpl_<T>::value;
 
+constexpr size_t RotIdx(size_t rot, size_t idx, size_t slot_cnt);
+
 template <meta::IsObjectType Elem>
 constexpr Elem* ReferElem(Elem* data, size_t elem_stride, size_t elem_capacity,
                           size_t slot_offset, size_t idx);
 
+constexpr size_t GetLongestContPred(size_t elem_cnt, size_t elem_capacity,
+                                    size_t slot_offset, size_t idx);
+
+template <meta::IsObjectType Elem>
+constexpr pair::Pair<Elem*, size_t> ReferElemWithLongestContPred(
+    Elem* data, size_t elem_stride, size_t elem_cnt, size_t elem_capacity,
+    size_t slot_offset, size_t idx);
+
 constexpr size_t GetLongestContSucr(size_t elem_cnt, size_t elem_capacity,
                                     size_t slot_offset, size_t idx);
 
-constexpr size_t GetLongestContPred(size_t elem_cnt, size_t elem_capacity,
-                                    size_t slot_offset, size_t idx);
+template <meta::IsObjectType Elem>
+constexpr pair::Pair<Elem*, size_t> ReferElemWithLongestContSucr(
+    Elem* data, size_t elem_stride, size_t elem_cnt, size_t elem_capacity,
+    size_t slot_offset, size_t idx);
 
 template <typename DstCntr, typename SrcCntr>
 constexpr void SegTransfer(DstCntr&& dst_cntr, SrcCntr&& src_cntr,
@@ -279,7 +284,3 @@ struct Cntr {
 };
 
 }  // namespace zeta::core::circular_array
-
-#if ZETA_Core_Editor
-#pragma pop_macro("ZETA_Core_DebugEnable")
-#endif

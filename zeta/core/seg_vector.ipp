@@ -31,15 +31,17 @@ ZETA_Core_ClangdPreambleBarrier;
 // NOLINTBEGIN(cppcoreguidelines-pro-type-union-access)
 
 #pragma push_macro("CntrTplParamList")
-#define CntrTplParamList                                                 \
-    seg_vector::Family family, seq_cntr::IsSeqCntrInst HeteroOriginInst, \
-        seg_vector::MaterializationPolicy mat_policy,                    \
-        allocator::IsAllocatorLike SegAllocatorLike,                     \
+#define CntrTplParamList                              \
+    seg_vector::StagingMode staging_mode,             \
+        seq_cntr::IsSeqCntrInst HeteroOriginInst,     \
+        seg_vector::MaterializationPolicy mat_policy, \
+        allocator::IsAllocatorLike SegAllocatorLike,  \
         allocator::IsAllocatorLike DataAllocatorLike
 
 #pragma push_macro("CntrTplArgList")
-#define CntrTplArgList \
-    family, HeteroOriginInst, mat_policy, SegAllocatorLike, DataAllocatorLike
+#define CntrTplArgList                                            \
+    staging_mode, HeteroOriginInst, mat_policy, SegAllocatorLike, \
+        DataAllocatorLike
 
 #pragma push_macro("CntrWorkTplParamList")
 #define CntrWorkTplParamList                                                 \
@@ -150,11 +152,11 @@ struct CntrWork_ {
 template <CntrTplParamList, OriginKind origin_kind>
 constexpr auto MakeCntrWork_(Cntr<CntrTplArgList> const& self,
                              meta::ValueWrapper<OriginKind, origin_kind>) {
-    if constexpr (family == Family::Standalone ||
-                  family == Family::StagingFromHetero) {
+    if constexpr (staging_mode == StagingMode::Standalone ||
+                  staging_mode == StagingMode::StagingFromHetero) {
         ZETA_Core_DebugUtils_Diag_PromiseAssert(origin_kind ==
                                                 OriginKind::Hetero);
-    } else if constexpr (family == Family::StagingFromHeteroOrHomo) {
+    } else if constexpr (staging_mode == StagingMode::StagingFromHeteroOrHomo) {
         ZETA_Core_DebugUtils_Diag_PromiseAssert(origin_kind ==
                                                 self.origin_kind);
     } else {
@@ -4498,7 +4500,7 @@ template <meta::IsNonConstObjectType Elem,
 template <typename SegAllocatorLikeConstructArg,
           typename DataAllocatorLikeConstructArg>
 constexpr seg_vector::CntrStorage<
-    seg_vector::Family::Standalone, empty_seq_cntr::Cntr<Elem> const,
+    seg_vector::StagingMode::Standalone, empty_seq_cntr::Cntr<Elem> const,
     seg_vector::MaterializationPolicy::Conservative, SegAllocatorLike,
     DataAllocatorLike>::CntrStorage(size_t seg_elem_slot_cnt, void*,
                                     SegAllocatorLikeConstructArg&&
@@ -4532,7 +4534,7 @@ template <seq_cntr::IsSeqCntrInst OriginInst,
           allocator::IsAllocatorLike DataAllocatorLike>
 template <typename OriginConstructArg, typename SegAllocatorLikeConstructArg,
           typename DataAllocatorLikeConstructArg>
-constexpr seg_vector::CntrStorage<seg_vector::Family::StagingFromHetero,
+constexpr seg_vector::CntrStorage<seg_vector::StagingMode::StagingFromHetero,
                                   OriginInst, mat_policy, SegAllocatorLike,
                                   DataAllocatorLike>::
     CntrStorage(size_t seg_elem_slot_cnt,
@@ -4568,9 +4570,9 @@ template <seq_cntr::IsSeqCntrInst OriginInst,
           allocator::IsAllocatorLike DataAllocatorLike>
 template <typename OriginConstructArg, typename SegAllocatorLikeConstructArg,
           typename DataAllocatorLikeConstructArg>
-constexpr seg_vector::CntrStorage<seg_vector::Family::StagingFromHeteroOrHomo,
-                                  OriginInst, mat_policy, SegAllocatorLike,
-                                  DataAllocatorLike>::
+constexpr seg_vector::CntrStorage<
+    seg_vector::StagingMode::StagingFromHeteroOrHomo, OriginInst, mat_policy,
+    SegAllocatorLike, DataAllocatorLike>::
     CntrStorage(size_t seg_elem_slot_cnt,
                 OriginConstructArg* origin_construct_arg,
                 SegAllocatorLikeConstructArg&& seg_alctr_like_construct_arg,
@@ -4611,7 +4613,7 @@ constexpr seg_vector::Cntr<CntrTplArgList>::Cntr(
     Node<staging_en>* lb, Node<staging_en>* rb, Node<staging_en>* root,
     SegAllocatorLikeConstructArg&& seg_alctr_like_construct_arg,
     DataAllocatorLikeConstructArg&& data_alctr_like_construct_arg)
-    requires(family == Family::Standalone)
+    requires(staging_mode == StagingMode::Standalone)
     : StorageBase{
           seg_elem_slot_cnt,
 
@@ -4638,8 +4640,8 @@ constexpr seg_vector::Cntr<CntrTplArgList>::Cntr(
     HeteroOriginInst* hetero_origin,
     SegAllocatorLikeConstructArg&& seg_alctr_like_construct_arg,
     DataAllocatorLikeConstructArg&& data_alctr_like_construct_arg)
-    requires(family == Family::StagingFromHetero ||
-             family == Family::StagingFromHeteroOrHomo)
+    requires(staging_mode == StagingMode::StagingFromHetero ||
+             staging_mode == StagingMode::StagingFromHeteroOrHomo)
     : StorageBase{
           seg_elem_slot_cnt,
 
@@ -4666,7 +4668,7 @@ constexpr seg_vector::Cntr<CntrTplArgList>::Cntr(
     Cntr* homo_origin,
     SegAllocatorLikeConstructArg&& seg_alctr_like_construct_arg,
     DataAllocatorLikeConstructArg&& data_alctr_like_construct_arg)
-    requires(family == Family::StagingFromHeteroOrHomo)
+    requires(staging_mode == StagingMode::StagingFromHeteroOrHomo)
     : StorageBase{
           seg_elem_slot_cnt,
 
@@ -4694,7 +4696,7 @@ constexpr seg_vector::Cntr<CntrTplArgList>::Cntr(
     OriginConstructArg* origin_construct_arg,
     SegAllocatorLikeConstructArg&& seg_alctr_like_construct_arg,
     DataAllocatorLikeConstructArg&& data_alctr_like_construct_arg,
-    Cntr<family, HeteroOriginInst, src_mat_policy, SrcSegAllocatorLike,
+    Cntr<staging_mode, HeteroOriginInst, src_mat_policy, SrcSegAllocatorLike,
          SrcDataAllocatorLike> const* src_cntr)
     : StorageBase{
           seg_elem_slot_cnt,
@@ -4744,7 +4746,7 @@ constexpr seg_vector::Cntr<CntrTplArgList>::Cntr(
     size_t seg_elem_slot_cnt,
     SegAllocatorLikeConstructArg&& seg_alctr_like_construct_arg,
     DataAllocatorLikeConstructArg&& data_alctr_like_construct_arg)
-    requires(family == Family::Standalone)
+    requires(staging_mode == StagingMode::Standalone)
     : Cntr{
           lifecycle::InternalConstructTag{},
 
@@ -4768,8 +4770,8 @@ constexpr seg_vector::Cntr<CntrTplArgList>::Cntr(
     size_t seg_elem_slot_cnt, HeteroOriginInst* hetero_origin,
     SegAllocatorLikeConstructArg&& seg_alctr_like_construct_arg,
     DataAllocatorLikeConstructArg&& data_alctr_like_construct_arg)
-    requires(family == Family::StagingFromHetero ||
-             family == Family::StagingFromHeteroOrHomo)
+    requires(staging_mode == StagingMode::StagingFromHetero ||
+             staging_mode == StagingMode::StagingFromHeteroOrHomo)
     : Cntr{
           lifecycle::InternalConstructTag{},
 
@@ -4793,7 +4795,7 @@ constexpr seg_vector::Cntr<CntrTplArgList>::Cntr(
     size_t seg_elem_slot_cnt, Cntr* homo_origin,
     SegAllocatorLikeConstructArg&& seg_alctr_like_construct_arg,
     DataAllocatorLikeConstructArg&& data_alctr_like_construct_arg)
-    requires(family == Family::StagingFromHeteroOrHomo)
+    requires(staging_mode == StagingMode::StagingFromHeteroOrHomo)
     : Cntr{
           lifecycle::InternalConstructTag{},
 
@@ -4819,9 +4821,9 @@ constexpr seg_vector::Cntr<CntrTplArgList>::Cntr(
     size_t seg_elem_slot_cnt,
     SegAllocatorLikeConstructArg&& seg_alctr_like_construct_arg,
     DataAllocatorLikeConstructArg&& data_alctr_like_construct_arg,
-    Cntr<family, HeteroOriginInst, src_mat_policy, SrcSegAllocatorLike,
+    Cntr<staging_mode, HeteroOriginInst, src_mat_policy, SrcSegAllocatorLike,
          SrcDataAllocatorLike> const& src_cntr)
-    requires(family == Family::Standalone)
+    requires(staging_mode == StagingMode::Standalone)
     : Cntr{
           lifecycle::InternalConstructTag{},
 
@@ -4847,10 +4849,10 @@ constexpr seg_vector::Cntr<CntrTplArgList>::Cntr(
     size_t seg_elem_slot_cnt, HeteroOriginInst* hetero_origin,
     SegAllocatorLikeConstructArg&& seg_alctr_like_construct_arg,
     DataAllocatorLikeConstructArg&& data_alctr_like_construct_arg,
-    Cntr<family, HeteroOriginInst, src_mat_policy, SrcSegAllocatorLike,
+    Cntr<staging_mode, HeteroOriginInst, src_mat_policy, SrcSegAllocatorLike,
          SrcDataAllocatorLike> const& src_cntr)
-    requires(family == Family::StagingFromHetero ||
-             family == Family::StagingFromHeteroOrHomo)
+    requires(staging_mode == StagingMode::StagingFromHetero ||
+             staging_mode == StagingMode::StagingFromHeteroOrHomo)
     : Cntr{
           lifecycle::InternalConstructTag{},
 
@@ -4876,9 +4878,9 @@ constexpr seg_vector::Cntr<CntrTplArgList>::Cntr(
     size_t seg_elem_slot_cnt, Cntr* homo_origin,
     SegAllocatorLikeConstructArg&& seg_alctr_like_construct_arg,
     DataAllocatorLikeConstructArg&& data_alctr_like_construct_arg,
-    Cntr<family, HeteroOriginInst, src_mat_policy, SrcSegAllocatorLike,
+    Cntr<staging_mode, HeteroOriginInst, src_mat_policy, SrcSegAllocatorLike,
          SrcDataAllocatorLike> const& src_cntr)
-    requires(family == Family::StagingFromHeteroOrHomo)
+    requires(staging_mode == StagingMode::StagingFromHeteroOrHomo)
     : Cntr{
           lifecycle::InternalConstructTag{},
 
@@ -4901,10 +4903,10 @@ constexpr seg_vector::Cntr<CntrTplArgList>::~Cntr() {
 
     auto& seg_alctr{ meta::GetInstRefFromLike(this->seg_alctr_like) };
 
-    if constexpr (family == Family::Standalone ||
-                  family == Family::StagingFromHetero) {
+    if constexpr (staging_mode == StagingMode::Standalone ||
+                  staging_mode == StagingMode::StagingFromHetero) {
         goto HeteroCase;
-    } else if constexpr (family == Family::StagingFromHeteroOrHomo) {
+    } else if constexpr (staging_mode == StagingMode::StagingFromHeteroOrHomo) {
         OriginKind origin_kind{ this->origin_kind };
 
         switch (origin_kind) {
@@ -4928,9 +4930,10 @@ HeteroCase:
 
 HomoCase:
     {
-        if constexpr (family == Family::Standalone ||
-                      family == Family::StagingFromHetero) {
-        } else if constexpr (family == Family::StagingFromHeteroOrHomo) {
+        if constexpr (staging_mode == StagingMode::Standalone ||
+                      staging_mode == StagingMode::StagingFromHetero) {
+        } else if constexpr (staging_mode ==
+                             StagingMode::StagingFromHeteroOrHomo) {
             auto self_work{ detail::MakeCntrWork_(*this, OriginKind::Homo) };
 
             detail::EraseAll_(self_work,
@@ -5137,10 +5140,10 @@ constexpr void seg_vector::Cntr<CntrTplArgList>::PeekL(
         lifecycle::InferStorageSemanticsFromReference<decltype(self)>
     };
 
-    if constexpr (family == Family::Standalone ||
-                  family == Family::StagingFromHetero) {
+    if constexpr (staging_mode == StagingMode::Standalone ||
+                  staging_mode == StagingMode::StagingFromHetero) {
         goto HeteroCase;
-    } else if constexpr (family == Family::StagingFromHeteroOrHomo) {
+    } else if constexpr (staging_mode == StagingMode::StagingFromHeteroOrHomo) {
         OriginKind origin_kind{ self.origin_kind };
 
         switch (origin_kind) {
@@ -5165,9 +5168,10 @@ HeteroCase:
 
 HomoCase:
     {
-        if constexpr (family == Family::Standalone ||
-                      family == Family::StagingFromHetero) {
-        } else if constexpr (family == Family::StagingFromHeteroOrHomo) {
+        if constexpr (staging_mode == StagingMode::Standalone ||
+                      staging_mode == StagingMode::StagingFromHetero) {
+        } else if constexpr (staging_mode ==
+                             StagingMode::StagingFromHeteroOrHomo) {
             auto self_work{ detail::MakeCntrWork_(
                 self, meta::AutoValueWrapper<OriginKind::Homo>{}) };
 
@@ -5191,10 +5195,10 @@ constexpr void seg_vector::Cntr<CntrTplArgList>::PeekR(
         lifecycle::InferStorageSemanticsFromReference<decltype(self)>
     };
 
-    if constexpr (family == Family::Standalone ||
-                  family == Family::StagingFromHetero) {
+    if constexpr (staging_mode == StagingMode::Standalone ||
+                  staging_mode == StagingMode::StagingFromHetero) {
         goto HeteroCase;
-    } else if constexpr (family == Family::StagingFromHeteroOrHomo) {
+    } else if constexpr (staging_mode == StagingMode::StagingFromHeteroOrHomo) {
         OriginKind origin_kind{ self.origin_kind };
 
         switch (origin_kind) {
@@ -5219,9 +5223,10 @@ HeteroCase:
 
 HomoCase:
     {
-        if constexpr (family == Family::Standalone ||
-                      family == Family::StagingFromHetero) {
-        } else if constexpr (family == Family::StagingFromHeteroOrHomo) {
+        if constexpr (staging_mode == StagingMode::Standalone ||
+                      staging_mode == StagingMode::StagingFromHetero) {
+        } else if constexpr (staging_mode ==
+                             StagingMode::StagingFromHeteroOrHomo) {
             auto self_work{ detail::MakeCntrWork_(
                 self, meta::AutoValueWrapper<OriginKind::Homo>{}) };
 
@@ -5245,10 +5250,10 @@ constexpr void seg_vector::Cntr<CntrTplArgList>::Refer(
         lifecycle::InferStorageSemanticsFromReference<decltype(self)>
     };
 
-    if constexpr (family == Family::Standalone ||
-                  family == Family::StagingFromHetero) {
+    if constexpr (staging_mode == StagingMode::Standalone ||
+                  staging_mode == StagingMode::StagingFromHetero) {
         goto HeteroCase;
-    } else if constexpr (family == Family::StagingFromHeteroOrHomo) {
+    } else if constexpr (staging_mode == StagingMode::StagingFromHeteroOrHomo) {
         OriginKind origin_kind{ self.origin_kind };
 
         switch (origin_kind) {
@@ -5273,9 +5278,10 @@ HeteroCase:
 
 HomoCase:
     {
-        if constexpr (family == Family::Standalone ||
-                      family == Family::StagingFromHetero) {
-        } else if constexpr (family == Family::StagingFromHeteroOrHomo) {
+        if constexpr (staging_mode == StagingMode::Standalone ||
+                      staging_mode == StagingMode::StagingFromHetero) {
+        } else if constexpr (staging_mode ==
+                             StagingMode::StagingFromHeteroOrHomo) {
             auto self_work{ detail::MakeCntrWork_(
                 self, meta::AutoValueWrapper<OriginKind::Homo>{}) };
 
@@ -5299,10 +5305,10 @@ constexpr void seg_vector::Cntr<CntrTplArgList>::Derefer(
         lifecycle::InferStorageSemanticsFromReference<decltype(self)>
     };
 
-    if constexpr (family == Family::Standalone ||
-                  family == Family::StagingFromHetero) {
+    if constexpr (staging_mode == StagingMode::Standalone ||
+                  staging_mode == StagingMode::StagingFromHetero) {
         goto HeteroCase;
-    } else if constexpr (family == Family::StagingFromHeteroOrHomo) {
+    } else if constexpr (staging_mode == StagingMode::StagingFromHeteroOrHomo) {
         OriginKind origin_kind{ self.origin_kind };
 
         switch (origin_kind) {
@@ -5327,9 +5333,10 @@ HeteroCase:
 
 HomoCase:
     {
-        if constexpr (family == Family::Standalone ||
-                      family == Family::StagingFromHetero) {
-        } else if constexpr (family == Family::StagingFromHeteroOrHomo) {
+        if constexpr (staging_mode == StagingMode::Standalone ||
+                      staging_mode == StagingMode::StagingFromHetero) {
+        } else if constexpr (staging_mode ==
+                             StagingMode::StagingFromHeteroOrHomo) {
             auto self_work{ detail::MakeCntrWork_(
                 self, meta::AutoValueWrapper<OriginKind::Homo>{}) };
 
@@ -5356,10 +5363,10 @@ constexpr void seg_vector::Cntr<CntrTplArgList>::Read(
         lifecycle::InferStorageSemanticsFromReference<decltype(self)>
     };
 
-    if constexpr (family == Family::Standalone ||
-                  family == Family::StagingFromHetero) {
+    if constexpr (staging_mode == StagingMode::Standalone ||
+                  staging_mode == StagingMode::StagingFromHetero) {
         goto HeteroCase;
-    } else if constexpr (family == Family::StagingFromHeteroOrHomo) {
+    } else if constexpr (staging_mode == StagingMode::StagingFromHeteroOrHomo) {
         OriginKind origin_kind{ self.origin_kind };
 
         switch (origin_kind) {
@@ -5384,9 +5391,10 @@ HeteroCase:
 
 HomoCase:
     {
-        if constexpr (family == Family::Standalone ||
-                      family == Family::StagingFromHetero) {
-        } else if constexpr (family == Family::StagingFromHeteroOrHomo) {
+        if constexpr (staging_mode == StagingMode::Standalone ||
+                      staging_mode == StagingMode::StagingFromHetero) {
+        } else if constexpr (staging_mode ==
+                             StagingMode::StagingFromHeteroOrHomo) {
             auto self_work{ detail::MakeCntrWork_(
                 self, meta::AutoValueWrapper<OriginKind::Homo>{}) };
 
@@ -5414,10 +5422,10 @@ constexpr void seg_vector::Cntr<CntrTplArgList>::Write(
         lifecycle::InferStorageSemanticsFromReference<decltype(self)>
     };
 
-    if constexpr (family == Family::Standalone ||
-                  family == Family::StagingFromHetero) {
+    if constexpr (staging_mode == StagingMode::Standalone ||
+                  staging_mode == StagingMode::StagingFromHetero) {
         goto HeteroCase;
-    } else if constexpr (family == Family::StagingFromHeteroOrHomo) {
+    } else if constexpr (staging_mode == StagingMode::StagingFromHeteroOrHomo) {
         OriginKind origin_kind{ self.origin_kind };
 
         switch (origin_kind) {
@@ -5444,9 +5452,10 @@ HeteroCase:
 
 HomoCase:
     {
-        if constexpr (family == Family::Standalone ||
-                      family == Family::StagingFromHetero) {
-        } else if constexpr (family == Family::StagingFromHeteroOrHomo) {
+        if constexpr (staging_mode == StagingMode::Standalone ||
+                      staging_mode == StagingMode::StagingFromHetero) {
+        } else if constexpr (staging_mode ==
+                             StagingMode::StagingFromHeteroOrHomo) {
             auto self_work{ detail::MakeCntrWork_(
                 self, meta::AutoValueWrapper<OriginKind::Homo>{}) };
 
@@ -5476,10 +5485,10 @@ constexpr void seg_vector::Cntr<CntrTplArgList>::ReadWrite(
         lifecycle::InferStorageSemanticsFromReference<decltype(self)>
     };
 
-    if constexpr (family == Family::Standalone ||
-                  family == Family::StagingFromHetero) {
+    if constexpr (staging_mode == StagingMode::Standalone ||
+                  staging_mode == StagingMode::StagingFromHetero) {
         goto HeteroCase;
-    } else if constexpr (family == Family::StagingFromHeteroOrHomo) {
+    } else if constexpr (staging_mode == StagingMode::StagingFromHeteroOrHomo) {
         OriginKind origin_kind{ self.origin_kind };
 
         switch (origin_kind) {
@@ -5506,9 +5515,10 @@ HeteroCase:
 
 HomoCase:
     {
-        if constexpr (family == Family::Standalone ||
-                      family == Family::StagingFromHetero) {
-        } else if constexpr (family == Family::StagingFromHeteroOrHomo) {
+        if constexpr (staging_mode == StagingMode::Standalone ||
+                      staging_mode == StagingMode::StagingFromHetero) {
+        } else if constexpr (staging_mode ==
+                             StagingMode::StagingFromHeteroOrHomo) {
             auto self_work{ detail::MakeCntrWork_(
                 self, meta::AutoValueWrapper<OriginKind::Homo>{}) };
 
@@ -5572,10 +5582,10 @@ constexpr void seg_vector::Cntr<CntrTplArgList>::Insert(
 
     detail::CheckCursor_(self, pos_cursor);
 
-    if constexpr (family == Family::Standalone ||
-                  family == Family::StagingFromHetero) {
+    if constexpr (staging_mode == StagingMode::Standalone ||
+                  staging_mode == StagingMode::StagingFromHetero) {
         goto HeteroCase;
-    } else if constexpr (family == Family::StagingFromHeteroOrHomo) {
+    } else if constexpr (staging_mode == StagingMode::StagingFromHeteroOrHomo) {
         OriginKind origin_kind{ self.origin_kind };
 
         switch (origin_kind) {
@@ -5599,9 +5609,10 @@ HeteroCase:
 
 HomoCase:
     {
-        if constexpr (family == Family::Standalone ||
-                      family == Family::StagingFromHetero) {
-        } else if constexpr (family == Family::StagingFromHeteroOrHomo) {
+        if constexpr (staging_mode == StagingMode::Standalone ||
+                      staging_mode == StagingMode::StagingFromHetero) {
+        } else if constexpr (staging_mode ==
+                             StagingMode::StagingFromHeteroOrHomo) {
             auto self_work{ detail::MakeCntrWork_(
                 self, meta::AutoValueWrapper<OriginKind::Homo>{}) };
 
@@ -5663,10 +5674,10 @@ constexpr void seg_vector::Cntr<CntrTplArgList>::Erase(
     Cursor* pos_cursor, size_t cnt, AcceptorInstOrRef&& acceptor) {
     detail::CheckCursor_(self, pos_cursor);
 
-    if constexpr (family == Family::Standalone ||
-                  family == Family::StagingFromHetero) {
+    if constexpr (staging_mode == StagingMode::Standalone ||
+                  staging_mode == StagingMode::StagingFromHetero) {
         goto HeteroCase;
-    } else if constexpr (family == Family::StagingFromHeteroOrHomo) {
+    } else if constexpr (staging_mode == StagingMode::StagingFromHeteroOrHomo) {
         OriginKind origin_kind{ self.origin_kind };
 
         switch (origin_kind) {
@@ -5690,9 +5701,10 @@ HeteroCase:
 
 HomoCase:
     {
-        if constexpr (family == Family::Standalone ||
-                      family == Family::StagingFromHetero) {
-        } else if constexpr (family == Family::StagingFromHeteroOrHomo) {
+        if constexpr (staging_mode == StagingMode::Standalone ||
+                      staging_mode == StagingMode::StagingFromHetero) {
+        } else if constexpr (staging_mode ==
+                             StagingMode::StagingFromHeteroOrHomo) {
             auto self_work{ detail::MakeCntrWork_(
                 self, meta::AutoValueWrapper<OriginKind::Homo>{}) };
 
@@ -5714,10 +5726,10 @@ constexpr void seg_vector::Cntr<CntrTplArgList>::EraseAll(
     AcceptorInstOrRef&& acceptor) {
     detail::CheckCntr_(self);
 
-    if constexpr (family == Family::Standalone ||
-                  family == Family::StagingFromHetero) {
+    if constexpr (staging_mode == StagingMode::Standalone ||
+                  staging_mode == StagingMode::StagingFromHetero) {
         goto HeteroCase;
-    } else if constexpr (family == Family::StagingFromHeteroOrHomo) {
+    } else if constexpr (staging_mode == StagingMode::StagingFromHeteroOrHomo) {
         OriginKind origin_kind{ self.origin_kind };
 
         switch (origin_kind) {
@@ -5743,9 +5755,10 @@ HeteroCase:
 
 HomoCase:
     {
-        if constexpr (family == Family::Standalone ||
-                      family == Family::StagingFromHetero) {
-        } else if constexpr (family == Family::StagingFromHeteroOrHomo) {
+        if constexpr (staging_mode == StagingMode::Standalone ||
+                      staging_mode == StagingMode::StagingFromHetero) {
+        } else if constexpr (staging_mode ==
+                             StagingMode::StagingFromHeteroOrHomo) {
             auto self_work{ detail::MakeCntrWork_(
                 self, meta::AutoValueWrapper<OriginKind::Homo>{}) };
 
@@ -5764,10 +5777,10 @@ template <CntrTplParamList>
 constexpr void seg_vector::Cntr<CntrTplArgList>::Reset(this Cntr& self) {
     detail::CheckCntr_(self);
 
-    if constexpr (family == Family::Standalone ||
-                  family == Family::StagingFromHetero) {
+    if constexpr (staging_mode == StagingMode::Standalone ||
+                  staging_mode == StagingMode::StagingFromHetero) {
         goto HeteroCase;
-    } else if constexpr (family == Family::StagingFromHeteroOrHomo) {
+    } else if constexpr (staging_mode == StagingMode::StagingFromHeteroOrHomo) {
         OriginKind origin_kind{ self.origin_kind };
 
         switch (origin_kind) {
@@ -5795,9 +5808,10 @@ HeteroCase:
 
 HomoCase:
     {
-        if constexpr (family == Family::Standalone ||
-                      family == Family::StagingFromHetero) {
-        } else if constexpr (family == Family::StagingFromHeteroOrHomo) {
+        if constexpr (staging_mode == StagingMode::Standalone ||
+                      staging_mode == StagingMode::StagingFromHetero) {
+        } else if constexpr (staging_mode ==
+                             StagingMode::StagingFromHeteroOrHomo) {
             auto self_work{ detail::MakeCntrWork_(
                 self, meta::AutoValueWrapper<OriginKind::Homo>{}) };
 
@@ -5817,7 +5831,7 @@ HomoCase:
 
 template <CntrTplParamList>
 constexpr void seg_vector::Cntr<CntrTplArgList>::Collapse(this Cntr& self)
-    requires(family == Family::StagingFromHeteroOrHomo)
+    requires(staging_mode == StagingMode::StagingFromHeteroOrHomo)
 {
     detail::CheckCntr_(self);
 
@@ -7214,10 +7228,10 @@ constexpr void seg_vector::Cntr<CntrTplArgList>::SanityCheck(
         rbtree::SanityCheck(rbtn_mr, self.root);
     }
 
-    if constexpr (family == Family::Standalone ||
-                  family == Family::StagingFromHetero) {
+    if constexpr (staging_mode == StagingMode::Standalone ||
+                  staging_mode == StagingMode::StagingFromHetero) {
         goto HeteroCase;
-    } else if constexpr (family == Family::StagingFromHeteroOrHomo) {
+    } else if constexpr (staging_mode == StagingMode::StagingFromHeteroOrHomo) {
         OriginKind origin_kind{ self.origin_kind };
 
         switch (origin_kind) {
@@ -7241,9 +7255,10 @@ HeteroCase:
 
 HomoCase:
     {
-        if constexpr (family == Family::Standalone ||
-                      family == Family::StagingFromHetero) {
-        } else if constexpr (family == Family::StagingFromHeteroOrHomo) {
+        if constexpr (staging_mode == StagingMode::Standalone ||
+                      staging_mode == StagingMode::StagingFromHetero) {
+        } else if constexpr (staging_mode ==
+                             StagingMode::StagingFromHeteroOrHomo) {
             auto self_work{ detail::MakeCntrWork_(
                 self, meta::AutoValueWrapper<OriginKind::Homo>{}) };
 

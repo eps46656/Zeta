@@ -77,14 +77,18 @@ struct Encoder {
 
     constexpr Encoder();
 
-    template <seq_endpoint::provider::IsProvider<unicode::unichar_t> Provider>
+    template <seq_endpoint::provider::IsProviderInstOrRef<unicode::unichar_t>
+                  Provider>
     constexpr ResultEnum Encode(this Encoder& self, Provider&& provider);
 
-    template <seq_endpoint::acceptor::IsAcceptor<unicode::unichar_t> Acceptor>
+    template <seq_endpoint::acceptor::IsAcceptorInstOrRef<unicode::unichar_t>
+                  Acceptor>
     constexpr size_t Pull(this Encoder& self, Acceptor&& acceptor);
 
-    template <seq_endpoint::provider::IsProvider<unicode::unichar_t> Provider,
-              seq_endpoint::acceptor::IsAcceptor<unicode::unichar_t> Acceptor>
+    template <seq_endpoint::provider::IsProviderInstOrRef<unicode::unichar_t>
+                  Provider,
+              seq_endpoint::acceptor::IsAcceptorInstOrRef<unicode::unichar_t>
+                  Acceptor>
     constexpr bool EncodeAndPull(this Encoder& self, Provider&& provider,
                                  Acceptor&& acceptor);
 };
@@ -109,14 +113,18 @@ struct Decoder {
 
     constexpr Decoder();
 
-    template <seq_endpoint::provider::IsProvider<unicode::unichar_t> Provider>
+    template <seq_endpoint::provider::IsProviderInstOrRef<unicode::unichar_t>
+                  Provider>
     constexpr ResultEnum Decode(this Decoder& self, Provider&& provider);
 
-    template <seq_endpoint::acceptor::IsAcceptor<unicode::unichar_t> Acceptor>
+    template <seq_endpoint::acceptor::IsAcceptorInstOrRef<unicode::unichar_t>
+                  Acceptor>
     constexpr bool Pull(this Decoder& self, Acceptor&& acceptor);
 
-    template <seq_endpoint::provider::IsProvider<unicode::unichar_t> Provider,
-              seq_endpoint::acceptor::IsAcceptor<unicode::unichar_t> Acceptor>
+    template <seq_endpoint::provider::IsProviderInstOrRef<unicode::unichar_t>
+                  Provider,
+              seq_endpoint::acceptor::IsAcceptorInstOrRef<unicode::unichar_t>
+                  Acceptor>
     constexpr bool DecodeAndPull(this Decoder& self, Provider&& provider,
                                  Acceptor&& acceptor);
 };

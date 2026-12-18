@@ -260,43 +260,49 @@ constexpr bool operator!=(JsonNode const& lhs, JsonNode const& rhs) {
     return !(lhs == rhs);
 }
 
-constexpr std::string GenRanomDigits(bool allow_leading_zero) {
+constexpr std::string GenRanomDigits(
+    zeta::core_test::random::RandomContext& random_context,
+    bool allow_leading_zero) {
     size_t len{ zeta::core_test::random::GenUniformRandomInt<size_t, size_t>(
-        1, 48) };
+        random_context, 1, 48) };
 
     std::string ret;
     ret.resize(len);
 
     ret[0] = static_cast<char>(
         '0' + zeta::core_test::random::GenUniformRandomInt<int, int>(
-                  allow_leading_zero ? 0 : 1, 9));
+                  random_context, allow_leading_zero ? 0 : 1, 9));
 
     for (size_t i{ 1 }; i < len; ++i) {
         ret[i] = static_cast<char>(
-            '0' + zeta::core_test::random::GenUniformRandomInt<int, int>(0, 9));
+            '0' + zeta::core_test::random::GenUniformRandomInt<int, int>(
+                      random_context, 0, 9));
     }
 
     return ret;
 }
 
-constexpr NumericInfo GenRandomNumericInfo() {
+constexpr NumericInfo GenRandomNumericInfo(
+    zeta::core_test::random::RandomContext& random_context) {
     NumericInfo numeric_info;
 
     numeric_info.is_ok = true;
 
-    numeric_info.sign =
-        zeta::core_test::random::GenUniformRandomInt<int, int>(0, 1) == 1;
+    numeric_info.sign = zeta::core_test::random::GenUniformRandomInt<int, int>(
+                            random_context, 0, 1) == 1;
 
     numeric_info.has_frac =
-        zeta::core_test::random::GenUniformRandomInt<int, int>(0, 1) == 1;
+        zeta::core_test::random::GenUniformRandomInt<int, int>(random_context,
+                                                               0, 1) == 1;
 
-    numeric_info.int_part_digits = GenRanomDigits(false);
+    numeric_info.int_part_digits = (GenRanomDigits)(random_context, false);
 
     if (numeric_info.has_frac) {
-        numeric_info.frac_part_digits = GenRanomDigits(true);
+        numeric_info.frac_part_digits = (GenRanomDigits)(random_context, true);
     }
 
-    switch (zeta::core_test::random::GenUniformRandomInt<int, int>(0, 2)) {
+    switch (zeta::core_test::random::GenUniformRandomInt<int, int>(
+        random_context, 0, 2)) {
     case 0: numeric_info.e = zeta::core::unicode::null_codepoint; break;
     case 1: numeric_info.e = zeta::core::ascii::CharCodeTable::e; break;
     case 2: numeric_info.e = zeta::core::ascii::CharCodeTable::E; break;
@@ -306,7 +312,8 @@ constexpr NumericInfo GenRandomNumericInfo() {
     if (numeric_info.e == zeta::core::unicode::null_codepoint) {
         numeric_info.exp_part_sign = zeta::core::unicode::null_codepoint;
     } else {
-        switch (zeta::core_test::random::GenUniformRandomInt<int, int>(0, 2)) {
+        switch (zeta::core_test::random::GenUniformRandomInt<int, int>(
+            random_context, 0, 2)) {
         case 0:
             numeric_info.exp_part_sign = zeta::core::unicode::null_codepoint;
             break;
@@ -320,7 +327,7 @@ constexpr NumericInfo GenRandomNumericInfo() {
         default: ZETA_Core_DebugUtils_Diag_Unreachable(); break;
         }
 
-        numeric_info.exp_part_digits = GenRanomDigits(true);
+        numeric_info.exp_part_digits = (GenRanomDigits)(random_context, true);
     }
 
     return numeric_info;
@@ -334,7 +341,8 @@ constexpr void MakeCorrupted_EmptyFracPartDigit(NumericInfo& numeric_info) {
     numeric_info.frac_part_digits.clear();
 }
 
-constexpr JsonNode* GenRandomJsonNode(size_t energy);
+constexpr JsonNode* GenRandomJsonNode(
+    zeta::core_test::random::RandomContext& random_context, size_t energy);
 
 constexpr JsonNode* GenRandomNullJsonNode() {
     ZETA_Core_DebugUtils_Diag_LogCurPos();
@@ -342,21 +350,24 @@ constexpr JsonNode* GenRandomNullJsonNode() {
     return new JsonNode{ JsonNode::TypeEnum::Null };
 }
 
-constexpr JsonNode* GenRandomBooleanJsonNode() {
+constexpr JsonNode* GenRandomBooleanJsonNode(
+    zeta::core_test::random::RandomContext& random_context) {
     ZETA_Core_DebugUtils_Diag_LogCurPos();
 
     JsonNode* json_node{ new JsonNode{ JsonNode::TypeEnum::Boolean } };
 
     json_node->boolean_value =
-        zeta::core_test::random::GenUniformRandomInt<int, int>(0, 1) == 1;
+        zeta::core_test::random::GenUniformRandomInt<int, int>(random_context,
+                                                               0, 1) == 1;
 
     return json_node;
 }
 
-constexpr JsonNode* GenRandomNumericJsonNode() {
+constexpr JsonNode* GenRandomNumericJsonNode(
+    zeta::core_test::random::RandomContext& random_context) {
     ZETA_Core_DebugUtils_Diag_LogCurPos();
 
-    NumericInfo numeric_info{ GenRandomNumericInfo() };
+    NumericInfo numeric_info{ (GenRandomNumericInfo)(random_context) };
 
     JsonNode* json_node{ new JsonNode{ JsonNode::TypeEnum::Numeric } };
 
@@ -365,15 +376,16 @@ constexpr JsonNode* GenRandomNumericJsonNode() {
     return json_node;
 }
 
-constexpr zeta::core::unicode::unichar_t GenRandomUnicodeChar() {
+constexpr zeta::core::unicode::unichar_t GenRandomUnicodeChar(
+    zeta::core_test::random::RandomContext& random_context) {
     while (true) {
-        int level{ zeta::core_test::random::GenUniformRandomInt<int, int>(1,
-                                                                          4) };
+        int level{ zeta::core_test::random::GenUniformRandomInt<int, int>(
+            random_context, 1, 4) };
 
         zeta::core::unicode::unichar_t cp{
             zeta::core_test::random::GenUniformRandomInt<
                 zeta::core::unicode::unichar_t, zeta::core::unicode::unichar_t>(
-                zeta::core::utf8::range_mins[level],
+                random_context, zeta::core::utf8::range_mins[level],
                 zeta::core::utf8::range_maxs[level])
         };
 
@@ -384,73 +396,80 @@ constexpr zeta::core::unicode::unichar_t GenRandomUnicodeChar() {
     }
 }
 
-constexpr JsonNode* GenRandomStringJsonNode() {
+constexpr JsonNode* GenRandomStringJsonNode(
+    zeta::core_test::random::RandomContext& random_context) {
     JsonNode* json_node{ new JsonNode{ JsonNode::TypeEnum::String } };
 
     size_t len{ zeta::core_test::random::GenUniformRandomInt<size_t, size_t>(
-        1, 32) };
+        random_context, 1, 32) };
 
     json_node->string_value.resize(len);
 
     for (size_t i{ 0 }; i < len; ++i) {
-        json_node->string_value[i] = (GenRandomUnicodeChar)();
+        json_node->string_value[i] = (GenRandomUnicodeChar)(random_context);
     }
 
     return json_node;
 }
 
-constexpr JsonNode* GenRandomArrayJsonNode(size_t energy) {
+constexpr JsonNode* GenRandomArrayJsonNode(
+    zeta::core_test::random::RandomContext& random_context, size_t energy) {
     ZETA_Core_DebugUtils_Diag_PromiseAssert(0 < energy);
 
     JsonNode* json_node{ new JsonNode{ JsonNode::TypeEnum::Array } };
 
     size_t len{ zeta::core_test::random::GenUniformRandomInt<size_t, size_t>(
-        1, std::min<size_t>(8, energy)) };
+        random_context, 1, std::min<size_t>(8, energy)) };
 
     std::vector<size_t> partition{ zeta::core_test::random::GenRandomPartition(
-        energy, len) };
+        random_context, energy, len) };
 
     json_node->array_value.resize(len);
 
     for (size_t i{ 0 }; i < len; ++i) {
-        json_node->array_value[i] = (GenRandomJsonNode)(partition[i]);
+        json_node->array_value[i] =
+            (GenRandomJsonNode)(random_context, partition[i]);
     }
 
     return json_node;
 }
 
-constexpr JsonNode* GenRandomObjectJsonNode(size_t energy) {
+constexpr JsonNode* GenRandomObjectJsonNode(
+    zeta::core_test::random::RandomContext& random_context, size_t energy) {
     ZETA_Core_DebugUtils_Diag_PromiseAssert(0 < energy);
 
     JsonNode* json_node{ new JsonNode{ JsonNode::TypeEnum::Object } };
 
     size_t len{ zeta::core_test::random::GenUniformRandomInt<size_t, size_t>(
-        1, std::min<size_t>(8, energy)) };
+        random_context, 1, std::min<size_t>(8, energy)) };
 
     std::vector<size_t> partition{ zeta::core_test::random::GenRandomPartition(
-        energy, len) };
+        random_context, energy, len) };
 
     json_node->object_value.resize(len);
 
     for (size_t i{ 0 }; i < len; ++i) {
-        json_node->object_value[i].first  = (GenRandomStringJsonNode)();
-        json_node->object_value[i].second = (GenRandomJsonNode)(partition[i]);
+        json_node->object_value[i].first =
+            (GenRandomStringJsonNode)(random_context);
+        json_node->object_value[i].second =
+            (GenRandomJsonNode)(random_context, partition[i]);
     }
 
     return json_node;
 }
 
-constexpr JsonNode* GenRandomJsonNode(size_t energy) {
+constexpr JsonNode* GenRandomJsonNode(
+    zeta::core_test::random::RandomContext& random_context, size_t energy) {
     ZETA_Core_DebugUtils_Diag_PromiseAssert(0 < energy);
 
     switch (zeta::core_test::random::GenUniformRandomInt<int, int>(
-        energy == 1 ? 0 : 4, 5)) {
-    case 0: return GenRandomNullJsonNode();
-    case 1: return GenRandomBooleanJsonNode();
-    case 2: return GenRandomNumericJsonNode();
-    case 3: return GenRandomStringJsonNode();
-    case 4: return GenRandomArrayJsonNode(energy);
-    case 5: return GenRandomObjectJsonNode(energy);
+        random_context, energy == 1 ? 0 : 4, 5)) {
+    case 0: return (GenRandomNullJsonNode)();
+    case 1: return (GenRandomBooleanJsonNode)(random_context);
+    case 2: return (GenRandomNumericJsonNode)(random_context);
+    case 3: return (GenRandomStringJsonNode)(random_context);
+    case 4: return (GenRandomArrayJsonNode)(random_context, energy);
+    case 5: return (GenRandomObjectJsonNode)(random_context, energy);
     default: ZETA_Core_DebugUtils_Diag_Unreachable();
     }
 }
@@ -674,13 +693,13 @@ std::stringstream json_log_ss;
 std::string json_log_indent_str{ "    " };
 std::string json_log_acc_indent_str;
 
-template <zeta::core::seq_endpoint::provider::IsProvider<
+template <zeta::core::seq_endpoint::provider::IsProviderInstOrRef<
     zeta::core::unicode::unichar_t>
               CodepointProvider>
 constexpr JsonNode* ReceiveValue(
     zeta::core::json_utils::Decoder<CodepointProvider>& decoder);
 
-template <zeta::core::seq_endpoint::provider::IsProvider<
+template <zeta::core::seq_endpoint::provider::IsProviderInstOrRef<
     zeta::core::unicode::unichar_t>
               CodepointProvider>
 constexpr JsonNode* ReceiveNull(
@@ -699,7 +718,7 @@ constexpr JsonNode* ReceiveNull(
     return json_node;
 }
 
-template <zeta::core::seq_endpoint::provider::IsProvider<
+template <zeta::core::seq_endpoint::provider::IsProviderInstOrRef<
     zeta::core::unicode::unichar_t>
               CodepointProvider>
 constexpr JsonNode* ReceiveBoolean(
@@ -722,7 +741,7 @@ constexpr JsonNode* ReceiveBoolean(
     return json_node;
 }
 
-template <zeta::core::seq_endpoint::provider::IsProvider<
+template <zeta::core::seq_endpoint::provider::IsProviderInstOrRef<
     zeta::core::unicode::unichar_t>
               CodepointProvider>
 constexpr JsonNode* ReceiveNumeric(
@@ -843,7 +862,7 @@ constexpr JsonNode* ReceiveNumeric(
     }
 }
 
-template <zeta::core::seq_endpoint::provider::IsProvider<
+template <zeta::core::seq_endpoint::provider::IsProviderInstOrRef<
     zeta::core::unicode::unichar_t>
               CodepointProvider>
 constexpr JsonNode* ReceiveString(
@@ -910,7 +929,7 @@ constexpr JsonNode* ReceiveString(
     }
 }
 
-template <zeta::core::seq_endpoint::provider::IsProvider<
+template <zeta::core::seq_endpoint::provider::IsProviderInstOrRef<
     zeta::core::unicode::unichar_t>
               CodepointProvider>
 constexpr JsonNode* ReceiveArray(
@@ -984,7 +1003,7 @@ constexpr JsonNode* ReceiveArray(
     }
 }
 
-template <zeta::core::seq_endpoint::provider::IsProvider<
+template <zeta::core::seq_endpoint::provider::IsProviderInstOrRef<
     zeta::core::unicode::unichar_t>
               CodepointProvider>
 constexpr JsonNode* ReceiveObject(
@@ -1084,7 +1103,7 @@ constexpr JsonNode* ReceiveObject(
     }
 }
 
-template <zeta::core::seq_endpoint::provider::IsProvider<
+template <zeta::core::seq_endpoint::provider::IsProviderInstOrRef<
     zeta::core::unicode::unichar_t>
               CodepointProvider>
 constexpr JsonNode* ReceiveValue(
@@ -1154,14 +1173,14 @@ constexpr JsonNode* ReceiveValue(
 
 namespace encode_json_node_to_json_text {
 
-template <zeta::core::seq_endpoint::acceptor::IsAcceptor<
+template <zeta::core::seq_endpoint::acceptor::IsAcceptorInstOrRef<
     zeta::core::unicode::unichar_t>
               CodepointAcceptor>
 constexpr void SendValue(
     zeta::core::json_utils::Encoder<CodepointAcceptor>& serializer,
     JsonNode* json_node);
 
-template <zeta::core::seq_endpoint::acceptor::IsAcceptor<
+template <zeta::core::seq_endpoint::acceptor::IsAcceptorInstOrRef<
     zeta::core::unicode::unichar_t>
               CodepointAcceptor>
 constexpr void SendNull(
@@ -1175,7 +1194,7 @@ constexpr void SendNull(
     serializer.SendNull().CheckHasValue();
 }
 
-template <zeta::core::seq_endpoint::acceptor::IsAcceptor<
+template <zeta::core::seq_endpoint::acceptor::IsAcceptorInstOrRef<
     zeta::core::unicode::unichar_t>
               CodepointAcceptor>
 constexpr void SendBoolean(
@@ -1189,7 +1208,7 @@ constexpr void SendBoolean(
     serializer.SendBoolean(json_node->boolean_value).CheckHasValue();
 }
 
-template <zeta::core::seq_endpoint::acceptor::IsAcceptor<
+template <zeta::core::seq_endpoint::acceptor::IsAcceptorInstOrRef<
     zeta::core::unicode::unichar_t>
               CodepointAcceptor>
 constexpr void SendNeumeric(
@@ -1260,7 +1279,7 @@ constexpr void SendNeumeric(
     serializer.SendFinish().CheckHasValue();
 }
 
-template <zeta::core::seq_endpoint::acceptor::IsAcceptor<
+template <zeta::core::seq_endpoint::acceptor::IsAcceptorInstOrRef<
     zeta::core::unicode::unichar_t>
               CodepointAcceptor>
 constexpr void SendString(
@@ -1284,7 +1303,7 @@ constexpr void SendString(
     serializer.SendFinish().CheckHasValue();
 }
 
-template <zeta::core::seq_endpoint::acceptor::IsAcceptor<
+template <zeta::core::seq_endpoint::acceptor::IsAcceptorInstOrRef<
     zeta::core::unicode::unichar_t>
               CodepointAcceptor>
 constexpr void SendArray(
@@ -1308,7 +1327,7 @@ constexpr void SendArray(
     serializer.SendFinish().CheckHasValue();
 }
 
-template <zeta::core::seq_endpoint::acceptor::IsAcceptor<
+template <zeta::core::seq_endpoint::acceptor::IsAcceptorInstOrRef<
     zeta::core::unicode::unichar_t>
               CodepointAcceptor>
 constexpr void SendObject(
@@ -1337,7 +1356,7 @@ constexpr void SendObject(
     ZETA_Core_DebugUtils_Diag_LogCurPos();
 }
 
-template <zeta::core::seq_endpoint::acceptor::IsAcceptor<
+template <zeta::core::seq_endpoint::acceptor::IsAcceptorInstOrRef<
     zeta::core::unicode::unichar_t>
               CodepointAcceptor>
 constexpr void SendValue(
@@ -1363,9 +1382,10 @@ constexpr void SendValue(
 
 }  // namespace encode_json_node_to_json_text
 
-constexpr std::vector<zeta::core::unicode::unichar_t> GenRandomLogicalString() {
+constexpr std::vector<zeta::core::unicode::unichar_t> GenRandomLogicalString(
+    zeta::core_test::random::RandomContext& random_context) {
     size_t len{ zeta::core_test::random::GenUniformRandomInt<size_t, size_t>(
-        0, 128) };
+        random_context, 0, 128) };
 
     ZETA_Core_DebugUtils_Diag_LogVar(len);
 
@@ -1382,26 +1402,27 @@ constexpr std::vector<zeta::core::unicode::unichar_t> GenRandomLogicalString() {
     */
 
     for (size_t i{ 0 }; i < len; ++i) {
-        switch (zeta::core_test::random::GenUniformRandomInt<int, int>(0, 3)) {
+        switch (zeta::core_test::random::GenUniformRandomInt<int, int>(
+            random_context, 0, 3)) {
         case 0:
             ret[i] = zeta::core_test::random::GenUniformRandomInt<
                 zeta::core::unicode::unichar_t, zeta::core::unicode::unichar_t>(
-                0, 0x1F);
+                random_context, 0, 0x1F);
             break;
         case 1:
             ret[i] = zeta::core_test::random::GenUniformRandomInt<
                 zeta::core::unicode::unichar_t, zeta::core::unicode::unichar_t>(
-                0x20, 0x7F);
+                random_context, 0x20, 0x7F);
             break;
         case 2:
             ret[i] = zeta::core_test::random::GenUniformRandomInt<
                 zeta::core::unicode::unichar_t, zeta::core::unicode::unichar_t>(
-                0x80, 0xD7FF);
+                random_context, 0x80, 0xD7FF);
             break;
         case 3:
             ret[i] = zeta::core_test::random::GenUniformRandomInt<
                 zeta::core::unicode::unichar_t, zeta::core::unicode::unichar_t>(
-                0xE000, 0x10FFFF);
+                random_context, 0xE000, 0x10FFFF);
             break;
 
         default: ZETA_Core_DebugUtils_Diag_Unreachable();
@@ -1569,7 +1590,7 @@ struct DequeSeqEndpoint {
     }
 };
 
-template <zeta::core::seq_endpoint::provider::IsProvider<
+template <zeta::core::seq_endpoint::provider::IsProviderInstOrRef<
     zeta::core::unicode::unichar_t>
               CharProvider>
 struct CharToUnicharProvider {
@@ -1619,7 +1640,7 @@ struct CharToUnicharProvider {
     }
 };
 
-template <zeta::core::seq_endpoint::acceptor::IsAcceptor<
+template <zeta::core::seq_endpoint::acceptor::IsAcceptorInstOrRef<
     zeta::core::unicode::unichar_t>
               CharAcceptor>
 struct UnicharToCharAcceptor {
@@ -1958,7 +1979,7 @@ constexpr void main5() {
     ZETA_Core_DebugUtils_Logging_ImmLogVar(fixed_seed);
     ZETA_Core_DebugUtils_Logging_ImmLogVar(seed);
 
-    zeta::core_test::random::SetRandomSeed(seed);
+    zeta::core_test::random::RandomContext random_context{ seed };
 
     constexpr zeta::core::json_utils::FormatConfig fmt_config{
         .newline{
@@ -1986,7 +2007,7 @@ constexpr void main5() {
 
     ZETA_Core_DebugUtils_Logging_ImmLogCurPos();
 
-    JsonNode* root_node_1{ (GenRandomJsonNode(3000)) };
+    JsonNode* root_node_1{ (GenRandomJsonNode(random_context, 3000)) };
 
     ZETA_Core_DebugUtils_Logging_ImmLogCurPos();
 

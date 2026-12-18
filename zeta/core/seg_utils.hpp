@@ -2,6 +2,7 @@
 
 #include <zeta/core/circular_array.hpp>
 #include <zeta/core/integral.hpp>
+#include <zeta/core/tuple.hpp>
 
 namespace zeta::core::seg_utils {
 
@@ -40,5 +41,10 @@ constexpr void SegEraseShoveR(circular_array::Cntr<Elem>& l_ca,
                               circular_array::Cntr<Elem>& r_ca, size_t lr_cnt,
                               size_t ers_cnt, size_t shove_cnt,
                               AcceptorInstOrRef&& acceptor);
+
+template <typename... LAgents, typename... RAgents, typename Operator>
+constexpr void SegElemPairwiseProduct(tuple::Tuple<LAgents&&...> l_agents,
+                                      tuple::Tuple<RAgents&&...> r_agents,
+                                      size_t cnt, Operator&& opr);
 
 }  // namespace zeta::core::seg_utils

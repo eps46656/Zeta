@@ -15,7 +15,7 @@ constexpr size_t EstimateEncodedUnitCnt(
 template <integral_endec::IsEndiannessLike EndiannessLike,
           integral::IsUnsignedIntegralType UnitIntegral, size_t UnitWidth,
           integral::IsIntegralType SrcIntegral,
-          seq_endpoint::acceptor::IsAcceptor<UnitIntegral> Acceptor>
+          seq_endpoint::acceptor::IsAcceptorInstOrRef<UnitIntegral> Acceptor>
     requires requires {
         requires 2 <= UnitWidth;
         requires UnitWidth <= integral::WidthOf<UnitIntegral>;
@@ -35,7 +35,7 @@ struct DecodeResult {
 template <integral_endec::IsEndiannessLike EndiannessLike,
           integral::IsUnsignedIntegralType UnitIntegral, size_t UnitWidth,
           integral::IsIntegralType DstIntegral,
-          seq_endpoint::provider::IsProvider<UnitIntegral> Provider>
+          seq_endpoint::provider::IsProviderInstOrRef<UnitIntegral> Provider>
     requires requires {
         requires 2 <= UnitWidth;
         requires UnitWidth <= integral::WidthOf<UnitIntegral>;

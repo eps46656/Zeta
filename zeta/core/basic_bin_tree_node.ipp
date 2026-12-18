@@ -40,6 +40,7 @@ constexpr basic_bin_tree_node::NodeStorage<Link, p_color_en, l_color_en,
               ZETA_Core_DebugUtils_LifecycleSanity_ObjHook_DeclareMember(l),
               ZETA_Core_DebugUtils_LifecycleSanity_ObjHook_DeclareMember(r),
           },
+          detail::lifecycle_sanity_token_,
       }
 #endif
 {

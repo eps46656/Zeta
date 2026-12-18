@@ -29,7 +29,7 @@ using DebugDeque = zeta::core::debug_deque::Cntr<Elem>;
 
 constexpr void test_seq_cntr() {
     unsigned random_seed{ static_cast<unsigned>(time(nullptr)) };
-    unsigned fixed_seed{ 1'780'833'982 };
+    unsigned fixed_seed{ 1'480'863'989 };
 
     // unsigned seed{ random_seed };
     unsigned seed{ fixed_seed };
@@ -59,10 +59,8 @@ constexpr void test_seq_cntr() {
     };
     */
 
-    /*
     auto* seq_cntr_b{ zeta::core_test::circular_array_utils::Create<Elem>(
         sizeof(Elem) * 3, 1024 * 1024) };
-    */
 
     /*
     auto* seq_cntr_b{
@@ -76,9 +74,11 @@ constexpr void test_seq_cntr() {
     auto* seq_cntr_b{ zeta::core_test::seg_vector_utils::Create<Elem>(7) };
     */
 
+    /*
     auto* seq_cntr_b{
         zeta::core_test::multi_level_circular_array_utils::Create<Elem>()
     };
+    */
 
     size_t max_op_size{ 64 };
 
@@ -164,8 +164,8 @@ constexpr void test_staging_seg_vector() {
     };
 
     zeta::core::seg_vector::StagingSegVector<
-        zeta::core::seg_vector::Family::StagingFromHetero,
-        // family,
+        zeta::core::seg_vector::StagingMode::StagingFromHetero,
+        // staging_mode,
 
         zeta::core::meta::RemoveConstReference<decltype(*seq_cntr_b_origin)>,
         // HeteroOriginInst
@@ -180,8 +180,8 @@ constexpr void test_staging_seg_vector() {
         // DataAllocatorLike
         >* seq_cntr_b{
         zeta::core_test::staging_seg_vector_utils::Create<
-            zeta::core::seg_vector::Family::StagingFromHetero,
-            // family
+            zeta::core::seg_vector::StagingMode::StagingFromHetero,
+            // staging_mode
 
             zeta::core::meta::RemoveConstReference<
                 decltype(*seq_cntr_b_origin)>,
@@ -379,8 +379,8 @@ constexpr void test_staging_seg_vector_fuzzing() {
     };
 
     zeta::core::seg_vector::StagingSegVector<
-        zeta::core::seg_vector::Family::StagingFromHetero,
-        // family,
+        zeta::core::seg_vector::StagingMode::StagingFromHetero,
+        // staging_mode,
 
         zeta::core::meta::RemoveConstReference<decltype(*seq_cntr_b_origin)>,
         // HeteroOriginInst
@@ -395,8 +395,8 @@ constexpr void test_staging_seg_vector_fuzzing() {
         // DataAllocatorLike
         >* seq_cntr_b{
         zeta::core_test::staging_seg_vector_utils::FuzzingCreate<
-            zeta::core::seg_vector::Family::StagingFromHetero,
-            // family
+            zeta::core::seg_vector::StagingMode::StagingFromHetero,
+            // staging_mode
 
             zeta::core::meta::RemoveConstReference<
                 decltype(*seq_cntr_b_origin)>,
@@ -568,8 +568,8 @@ constexpr void test_staging_seg_vector_copy_init() {
         zeta::core_test::PODValue>() };
 
     auto* sv_a{ zeta::core_test::staging_seg_vector_utils::Create<
-        zeta::core::seg_vector::Family::StagingFromHetero,
-        // family
+        zeta::core::seg_vector::StagingMode::StagingFromHetero,
+        // staging_mode
 
         zeta::core::meta::RemoveConstReference<decltype(*dd_b)>,
         // HeteroOriginInst
@@ -698,8 +698,8 @@ constexpr void test_staging_seg_vector_copy_init() {
             dd_c, sv_a);
 
         auto* sv_b{ zeta::core_test::staging_seg_vector_utils::Create<
-            zeta::core::seg_vector::Family::StagingFromHetero,
-            // family
+            zeta::core::seg_vector::StagingMode::StagingFromHetero,
+            // staging_mode
 
             zeta::core::meta::RemoveConstReference<decltype(*dd_b)>,
             // HeteroOriginInst
@@ -1162,9 +1162,9 @@ int main() {
 
     unsigned long long beg_time{ zeta::core_test::GetTime() };
 
-    // test_seq_cntr();
+    test_seq_cntr();
     // test_staging_seg_vector<true, true>();
-    test_staging_seg_vector_fuzzing<true>();
+    // test_staging_seg_vector_fuzzing<true>();
     // test_staging_seg_vector_copy_init<false>();
     // test_staging_vector_collapse();
     // test_macro();

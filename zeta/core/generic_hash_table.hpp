@@ -20,17 +20,15 @@ namespace zeta::core::generic_hash_table {
 
 using ActiveMap = unsigned long long;
 
-constexpr auto max_level{ multi_level_ptr_table::level_max };
+constexpr auto level_max{ multi_level_table::level_max };
 
-constexpr multi_level_ptr_table::BranchNum branch_num{
-    comparison_utils::BasicMin(integral::WidthOf<ActiveMap>,
-                               multi_level_ptr_table::branch_num_max)
-};
+constexpr multi_level_table::BranchNum branch_num{ comparison_utils::BasicMin(
+    integral::WidthOf<ActiveMap>, multi_level_table::branch_num_max) };
 
-constexpr array::Array<multi_level_ptr_table::BranchNum, max_level> branch_nums{
+constexpr array::Array<multi_level_table::BranchNum, level_max> branch_nums{
     []() {
-        array::Array<multi_level_ptr_table::BranchNum, max_level> arr;
-        for (unsigned i{ 0 }; i < max_level; ++i) { arr[i] = branch_num; }
+        array::Array<multi_level_table::BranchNum, level_max> arr;
+        for (unsigned i{ 0 }; i < level_max; ++i) { arr[i] = branch_num; }
         return arr;
     }()
 };

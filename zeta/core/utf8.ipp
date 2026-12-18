@@ -62,7 +62,8 @@ constexpr void CheckEncoder_(utf8::Encoder const& encoder) {
 constexpr utf8::Encoder::Encoder()
     : encoded_octet_cnt{ 0 }, has_pulled_codepoint{ false } {}
 
-template <seq_endpoint::provider::IsProvider<unicode::unichar_t> Provider>
+template <
+    seq_endpoint::provider::IsProviderInstOrRef<unicode::unichar_t> Provider>
 constexpr utf8::Encoder::ResultEnum utf8::Encoder::Encode(this Encoder& self,
                                                           Provider&& provider) {
     detail::CheckEncoder_(self);
@@ -159,7 +160,8 @@ constexpr utf8::Encoder::ResultEnum utf8::Encoder::Encode(this Encoder& self,
     return ResultEnum::Success;
 }
 
-template <seq_endpoint::acceptor::IsAcceptor<unicode::unichar_t> Acceptor>
+template <
+    seq_endpoint::acceptor::IsAcceptorInstOrRef<unicode::unichar_t> Acceptor>
 constexpr size_t utf8::Encoder::Pull(this Encoder& self, Acceptor&& acceptor) {
     detail::CheckEncoder_(self);
 
@@ -176,9 +178,9 @@ constexpr size_t utf8::Encoder::Pull(this Encoder& self, Acceptor&& acceptor) {
     }
 
     if (0 < pushed_octet_cnt) {
-        utils::MemMove(self.encoded_octets,
-                       self.encoded_octets + pushed_octet_cnt,
-                       self.encoded_octet_cnt - pushed_octet_cnt);
+        mem_ops::MemMove(self.encoded_octets,
+                         self.encoded_octets + pushed_octet_cnt,
+                         self.encoded_octet_cnt - pushed_octet_cnt);
 
         self.encoded_octet_cnt -= pushed_octet_cnt;
     }
@@ -186,8 +188,9 @@ constexpr size_t utf8::Encoder::Pull(this Encoder& self, Acceptor&& acceptor) {
     return pushed_octet_cnt;
 }
 
-template <seq_endpoint::provider::IsProvider<unicode::unichar_t> Provider,
-          seq_endpoint::acceptor::IsAcceptor<unicode::unichar_t> Acceptor>
+template <
+    seq_endpoint::provider::IsProviderInstOrRef<unicode::unichar_t> Provider,
+    seq_endpoint::acceptor::IsAcceptorInstOrRef<unicode::unichar_t> Acceptor>
 constexpr bool utf8::Encoder::EncodeAndPull(this Encoder& self,
                                             Provider&& provider,
                                             Acceptor&& acceptor) {
@@ -220,7 +223,8 @@ constexpr void CheckDecoder_(utf8::Decoder const& decoder) {
 constexpr utf8::Decoder::Decoder()
     : pulled_octet_cnt{ 0 }, has_decoded_codepoint{ false } {}
 
-template <seq_endpoint::provider::IsProvider<unicode::unichar_t> Provider>
+template <
+    seq_endpoint::provider::IsProviderInstOrRef<unicode::unichar_t> Provider>
 constexpr utf8::Decoder::ResultEnum utf8::Decoder::Decode(this Decoder& self,
                                                           Provider&& provider) {
     detail::CheckDecoder_(self);
@@ -299,15 +303,16 @@ constexpr utf8::Decoder::ResultEnum utf8::Decoder::Decode(this Decoder& self,
     self.has_decoded_codepoint = true;
     self.decoded_codepoint     = codepoint;
 
-    utils::MemMove(self.pulled_octets, self.pulled_octets + pulled_octet_iter,
-                   self.pulled_octet_cnt - pulled_octet_iter);
+    mem_ops::MemMove(self.pulled_octets, self.pulled_octets + pulled_octet_iter,
+                     self.pulled_octet_cnt - pulled_octet_iter);
 
     self.pulled_octet_cnt -= pulled_octet_iter;
 
     return ResultEnum::Success;
 }
 
-template <seq_endpoint::acceptor::IsAcceptor<unicode::unichar_t> Acceptor>
+template <
+    seq_endpoint::acceptor::IsAcceptorInstOrRef<unicode::unichar_t> Acceptor>
 constexpr bool utf8::Decoder::Pull(this Decoder& self, Acceptor&& acceptor) {
     detail::CheckDecoder_(self);
 
@@ -327,8 +332,9 @@ constexpr bool utf8::Decoder::Pull(this Decoder& self, Acceptor&& acceptor) {
     return true;
 }
 
-template <seq_endpoint::provider::IsProvider<unicode::unichar_t> Provider,
-          seq_endpoint::acceptor::IsAcceptor<unicode::unichar_t> Acceptor>
+template <
+    seq_endpoint::provider::IsProviderInstOrRef<unicode::unichar_t> Provider,
+    seq_endpoint::acceptor::IsAcceptorInstOrRef<unicode::unichar_t> Acceptor>
 constexpr bool utf8::Decoder::DecodeAndPull(this Decoder& self,
                                             Provider&& provider,
                                             Acceptor&& acceptor) {

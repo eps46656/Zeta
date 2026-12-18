@@ -42,6 +42,12 @@ ZETA_Core_ClangdPreambleBarrier;
 
 namespace zeta::core {
 
+namespace generic_hash_table::detail {
+
+constexpr unsigned long long lifecycle_sanity_token_{ 0x139D62CC7AA32B36 };
+
+}
+
 #if ZETA_Core_DebugEnable
 constexpr generic_hash_table::Node::Node()
     : obj_hook{
@@ -50,6 +56,7 @@ constexpr generic_hash_table::Node::Node()
           {
               ZETA_Core_DebugUtils_LifecycleSanity_ObjHook_DeclareMember(tn),
           },
+          detail::lifecycle_sanity_token_,
       } {}
 #endif
 
@@ -62,7 +69,7 @@ constexpr size_t GetBucketIdx_  // NOLINT(misc-use-internal-linkage)
 
 constexpr void BucketIdxToBranchIdxes_  // NOLINT(misc-use-internal-linkage)
     (unsigned level, size_t bucket_idx,
-     multi_level_ptr_table::BranchNum* branch_idxes) {
+     multi_level_table::BranchNum* branch_idxes) {
     for (unsigned level_i{ 0 }; level_i < level; ++level_i) {
         branch_idxes[level_i] = bucket_idx % generic_hash_table::branch_num;
         bucket_idx /= generic_hash_table::branch_num;
@@ -70,7 +77,7 @@ constexpr void BucketIdxToBranchIdxes_  // NOLINT(misc-use-internal-linkage)
 }
 
 constexpr size_t BranchIdxesToBucketIdx_  // NOLINT(misc-use-internal-linkage)
-    (unsigned level, multi_level_ptr_table::BranchNum const* branch_idxes) {
+    (unsigned level, multi_level_table::BranchNum const* branch_idxes) {
     size_t bucket_idx{ 0 };
 
     for (unsigned level_i{ 0 }; level_i < level; ++level_i) {
@@ -136,7 +143,7 @@ template <typename Hasher, typename Comparator,
           allocator::IsAllocatorLike TableNodeAllocatorLike, typename Key>
 constexpr Node* FindInTable_(
     Hasher const& hasher, Comparator const& cmptr, unsigned long long salt,
-    multi_level_ptr_table::Cntr<ActiveMap, TableNodeAllocatorLike>& table,
+    multi_level_table::Table<ActiveMap, TableNodeAllocatorLike>& table,
     size_t bucket_size, Key const& key)
     requires requires {
         requires hash::IsHasher<Hasher, Node const*>;
@@ -150,17 +157,17 @@ constexpr Node* FindInTable_(
 
     TreeNode* target_tn{ nullptr };
 
-    multi_level_ptr_table::BranchNum branch_idxes[max_level];
+    multi_level_table::BranchNum branch_idxes[level_max];
 
     (BucketIdxToBranchIdxes_)(
         table.level, (GetBucketIdx_)(key_hash_code, bucket_size), branch_idxes);
 
-    void** tmp{ static_cast<void**>(table.Access(
-        lin_seq_endpoint::provider::Provider<
-            lifecycle::ConstLeftObjView<multi_level_ptr_table::BranchNum>>{
+    void** tmp{ static_cast<void**>(
+        table.Access(lin_seq_endpoint::provider::Provider<
+                     lifecycle::ConstLeftObjView<multi_level_table::BranchNum>>{
             .data{ branch_idxes + (table.level - 1) },
-            .elem_stride{ -static_cast<ptrdiff_t>(
-                sizeof(multi_level_ptr_table::BranchNum)) },
+            .elem_stride{
+                -static_cast<ptrdiff_t>(sizeof(multi_level_table::BranchNum)) },
             .elem_cnt{ table.level },
         })) };
 
@@ -202,7 +209,7 @@ template <typename Hasher, typename Comparator,
           allocator::IsAllocatorLike TableNodeAllocatorLike, typename Key>
 constexpr void InsertToTable_(
     Hasher const& hasher, Comparator const& cmptr, unsigned long long salt,
-    multi_level_ptr_table::Cntr<ActiveMap, TableNodeAllocatorLike>& table,
+    multi_level_table::Table<ActiveMap, TableNodeAllocatorLike>& table,
     size_t bucket_size, Key const& key, Node* n)
     requires requires {
         requires hash::IsHasher<Hasher, Node const*>;
@@ -217,20 +224,19 @@ constexpr void InsertToTable_(
     n->hash_code = key_hash_code;
 
     auto p{ ({
-        multi_level_ptr_table::BranchNum branch_idxes[max_level];
+        multi_level_table::BranchNum branch_idxes[level_max];
 
         detail::BucketIdxToBranchIdxes_(
             table.level, (GetBucketIdx_)(key_hash_code, bucket_size),
             branch_idxes);
 
-        table.Insert(
-            lin_seq_endpoint::provider::Provider<
-                lifecycle::ConstLeftObjView<multi_level_ptr_table::BranchNum>>{
-                .data        = branch_idxes + (table.level - 1),
-                .elem_stride = -static_cast<ptrdiff_t>(
-                    sizeof(multi_level_ptr_table::BranchNum)),
-                .elem_cnt = table.level,
-            });
+        table.Insert(lin_seq_endpoint::provider::Provider<
+                     lifecycle::ConstLeftObjView<multi_level_table::BranchNum>>{
+            .data = branch_idxes + (table.level - 1),
+            .elem_stride =
+                -static_cast<ptrdiff_t>(sizeof(multi_level_table::BranchNum)),
+            .elem_cnt = table.level,
+        });
     }) };
 
     void** root_entry{ static_cast<void**>(p.first) };
@@ -281,13 +287,13 @@ constexpr void InsertToTable_(
 template <typename Hasher, allocator::IsAllocatorLike TableNodeAllocatorLike>
 constexpr bool TryExtractFromTable_  // NOLINT(misc-use-internal-linkage)
     (Hasher const& hasher, unsigned long long salt,
-     multi_level_ptr_table::Cntr<ActiveMap, TableNodeAllocatorLike>& table,
+     multi_level_table::Table<ActiveMap, TableNodeAllocatorLike>& table,
      size_t bucket_size, TreeNode* n_root, Node* n)
     requires hash::IsHasher<Hasher, Node const*>
 {
     if (bucket_size == 0) { return false; }
 
-    multi_level_ptr_table::BranchNum branch_idxes[max_level];
+    multi_level_table::BranchNum branch_idxes[level_max];
 
     detail::BucketIdxToBranchIdxes_(
         table.level,
@@ -297,10 +303,10 @@ constexpr bool TryExtractFromTable_  // NOLINT(misc-use-internal-linkage)
     void** root_entry{ ({
         static_cast<void**>(table.Access(
             lin_seq_endpoint::provider::Provider<
-                lifecycle::ConstLeftObjView<multi_level_ptr_table::BranchNum>>{
+                lifecycle::ConstLeftObjView<multi_level_table::BranchNum>>{
                 .data        = branch_idxes + (table.level - 1),
                 .elem_stride = -static_cast<ptrdiff_t>(
-                    sizeof(multi_level_ptr_table::BranchNum)),
+                    sizeof(multi_level_table::BranchNum)),
                 .elem_cnt = table.level,
             }));
     }) };
@@ -310,14 +316,13 @@ constexpr bool TryExtractFromTable_  // NOLINT(misc-use-internal-linkage)
     void* new_root{ rbtree::Extract(&n->tn) };
 
     if (new_root == nullptr) {
-        table.Erase(
-            lin_seq_endpoint::provider::Provider<
-                lifecycle::ConstLeftObjView<multi_level_ptr_table::BranchNum>>{
-                .data        = branch_idxes + (table.level - 1),
-                .elem_stride = -static_cast<ptrdiff_t>(
-                    sizeof(multi_level_ptr_table::BranchNum)),
-                .elem_cnt = table.level,
-            });
+        table.Erase(lin_seq_endpoint::provider::Provider<
+                    lifecycle::ConstLeftObjView<multi_level_table::BranchNum>>{
+            .data = branch_idxes + (table.level - 1),
+            .elem_stride =
+                -static_cast<ptrdiff_t>(sizeof(multi_level_table::BranchNum)),
+            .elem_cnt = table.level,
+        });
     } else {
         *root_entry = new_root;
     }
@@ -328,10 +333,10 @@ constexpr bool TryExtractFromTable_  // NOLINT(misc-use-internal-linkage)
 template <CntrTplParamList>
 constexpr void TryRunPending_(
     Cntr<CntrTplArgList> const& self_,
-    multi_level_ptr_table::Cntr<
+    multi_level_table::Table<
         ActiveMap, typename Cntr<CntrTplArgList>::TableNodeAllocator&>&
         cur_table,
-    multi_level_ptr_table::Cntr<
+    multi_level_table::Table<
         ActiveMap, typename Cntr<CntrTplArgList>::TableNodeAllocator&>&
         nxt_table,
     size_t quota) {
@@ -379,7 +384,7 @@ constexpr void TryRunPending_(
         return;
     }
 
-    multi_level_ptr_table::BranchNum branch_idxes[max_level];
+    multi_level_table::BranchNum branch_idxes[level_max];
 
     void** root_entry{ nullptr };
 
@@ -387,10 +392,10 @@ constexpr void TryRunPending_(
         if (root_entry == nullptr) {
             root_entry = static_cast<void**>(cur_table.FindFirst(
                 lin_seq_endpoint::acceptor::Acceptor<
-                    lifecycle::LeftObjView<multi_level_ptr_table::BranchNum>>{
+                    lifecycle::LeftObjView<multi_level_table::BranchNum>>{
                     .data{ branch_idxes + (cur_table.level - 1) },
                     .elem_stride{ -static_cast<ptrdiff_t>(
-                        sizeof(multi_level_ptr_table::BranchNum)) },
+                        sizeof(multi_level_table::BranchNum)) },
                     .elem_cnt{ cur_table.level },
                 }));
         }
@@ -402,14 +407,14 @@ constexpr void TryRunPending_(
         *root_entry = new_root;
 
         if (new_root == nullptr) {
-            cur_table.Erase(lin_seq_endpoint::provider::Provider<
-                            lifecycle::ConstLeftObjView<
-                                multi_level_ptr_table::BranchNum>>{
-                .data        = branch_idxes + (cur_table.level - 1),
-                .elem_stride = -static_cast<ptrdiff_t>(
-                    sizeof(multi_level_ptr_table::BranchNum)),
-                .elem_cnt = cur_table.level,
-            });
+            cur_table.Erase(
+                lin_seq_endpoint::provider::Provider<
+                    lifecycle::ConstLeftObjView<multi_level_table::BranchNum>>{
+                    .data        = branch_idxes + (cur_table.level - 1),
+                    .elem_stride = -static_cast<ptrdiff_t>(
+                        sizeof(multi_level_table::BranchNum)),
+                    .elem_cnt = cur_table.level,
+                });
             root_entry = nullptr;
         }
 
@@ -535,33 +540,31 @@ constexpr bool generic_hash_table::Cntr<CntrTplArgList>::Contain(
         meta::GetInstTypeFromLike<TableNodeAllocatorLike>>&>(
         meta::GetInstRefFromLike(self.table_node_alctr_like)) };
 
-    multi_level_ptr_table::Cntr<ActiveMap, decltype(table_node_alctr)>
-        cur_table{
-            lifecycle::InternalConstructTag{},  //
-            static_cast<unsigned>(
-                integral_math::CeilLog(cur_bucket_size, branch_num)),  // level
-            branch_nums.elems,        // branch_nums
-            self.cur_table_node_cnt,  // elem_cnt
-            self.cur_table_root,      // root
-            table_node_alctr,         // nav_node_alctr_construct_arg
-        };
+    multi_level_table::Table<ActiveMap, decltype(table_node_alctr)> cur_table{
+        lifecycle::InternalConstructTag{},  //
+        static_cast<unsigned>(
+            integral_math::CeilLog(cur_bucket_size, branch_num)),  // level
+        branch_nums.elems,        // branch_nums
+        self.cur_table_node_cnt,  // elem_cnt
+        self.cur_table_root,      // root
+        table_node_alctr,         // nav_node_alctr_construct_arg
+    };
 
-    multi_level_ptr_table::Cntr<ActiveMap, decltype(table_node_alctr)>
-        nxt_table{
-            lifecycle::InternalConstructTag{},  //
-            nxt_bucket_size == 0 ? 0
-                                 : static_cast<unsigned>(integral_math::CeilLog(
-                                       nxt_bucket_size, branch_num)),  // level
-            branch_nums.elems,        // branch_nums
-            self.nxt_table_node_cnt,  // elem_cnt
-            self.nxt_table_root,      // root
-            table_node_alctr,         // nav_node_alctr_construct_arg
-        };
+    multi_level_table::Table<ActiveMap, decltype(table_node_alctr)> nxt_table{
+        lifecycle::InternalConstructTag{},  //
+        nxt_bucket_size == 0 ? 0
+                             : static_cast<unsigned>(integral_math::CeilLog(
+                                   nxt_bucket_size, branch_num)),  // level
+        branch_nums.elems,        // branch_nums
+        self.nxt_table_node_cnt,  // elem_cnt
+        self.nxt_table_root,      // root
+        table_node_alctr,         // nav_node_alctr_construct_arg
+    };
 
     TreeNode const* root{ bin_tree::GetMostP(&n->tn).first };
 
     void** root_entry{ ({
-        multi_level_ptr_table::BranchNum branch_idxes[max_level];
+        multi_level_table::BranchNum branch_idxes[level_max];
 
         detail::BucketIdxToBranchIdxes_(
             cur_table.level,
@@ -569,10 +572,10 @@ constexpr bool generic_hash_table::Cntr<CntrTplArgList>::Contain(
 
         static_cast<void**>(cur_table.Access(
             lin_seq_endpoint::provider::Provider<
-                lifecycle::ConstLeftObjView<multi_level_ptr_table::BranchNum>>{
+                lifecycle::ConstLeftObjView<multi_level_table::BranchNum>>{
                 .data{ branch_idxes + (cur_table.level - 1) },
                 .elem_stride{ -static_cast<ptrdiff_t>(
-                    sizeof(multi_level_ptr_table::BranchNum)) },
+                    sizeof(multi_level_table::BranchNum)) },
                 .elem_cnt{ cur_table.level },
             }));
     }) };
@@ -581,20 +584,19 @@ constexpr bool generic_hash_table::Cntr<CntrTplArgList>::Contain(
 
     if (!ret && 0 < nxt_bucket_size) {
         root_entry = ({
-            multi_level_ptr_table::BranchNum branch_idxes[max_level];
+            multi_level_table::BranchNum branch_idxes[level_max];
 
             detail::BucketIdxToBranchIdxes_(
                 nxt_table.level,
                 detail::GetBucketIdx_(n->hash_code, nxt_bucket_size),
                 branch_idxes);
 
-            static_cast<void**>(
-                nxt_table.Access(lin_seq_endpoint::provider::Provider<
-                                 lifecycle::ConstLeftObjView<
-                                     multi_level_ptr_table::BranchNum>>{
+            static_cast<void**>(nxt_table.Access(
+                lin_seq_endpoint::provider::Provider<
+                    lifecycle::ConstLeftObjView<multi_level_table::BranchNum>>{
                     .data{ branch_idxes + (nxt_table.level - 1) },
                     .elem_stride{ -static_cast<ptrdiff_t>(
-                        sizeof(multi_level_ptr_table::BranchNum)) },
+                        sizeof(multi_level_table::BranchNum)) },
                     .elem_cnt{ nxt_table.level },
                 }));
         });
@@ -634,7 +636,7 @@ generic_hash_table::Cntr<CntrTplArgList>::Find(this Cntr const& self,
     if (cur_bucket_size == 0) { return nullptr; }
 
     if (0 < nxt_bucket_size) {
-        multi_level_ptr_table::Cntr<ActiveMap, decltype(table_node_alctr)>
+        multi_level_table::Table<ActiveMap, decltype(table_node_alctr)>
             nxt_table{
                 lifecycle::InternalConstructTag{},  //
                 static_cast<unsigned>(
@@ -653,16 +655,15 @@ generic_hash_table::Cntr<CntrTplArgList>::Find(this Cntr const& self,
         if (ret != nullptr) { return ret; }
     }
 
-    multi_level_ptr_table::Cntr<ActiveMap, decltype(table_node_alctr)>
-        cur_table{
-            lifecycle::InternalConstructTag{},  //
-            static_cast<unsigned>(
-                integral_math::CeilLog(cur_bucket_size, branch_num)),
-            branch_nums.elems,        // branch_nums
-            self.cur_table_node_cnt,  // elem_cnt
-            self.cur_table_root,      // root
-            table_node_alctr,         // nav_node_alctr_construct_arg
-        };
+    multi_level_table::Table<ActiveMap, decltype(table_node_alctr)> cur_table{
+        lifecycle::InternalConstructTag{},  //
+        static_cast<unsigned>(
+            integral_math::CeilLog(cur_bucket_size, branch_num)),
+        branch_nums.elems,        // branch_nums
+        self.cur_table_node_cnt,  // elem_cnt
+        self.cur_table_root,      // root
+        table_node_alctr,         // nav_node_alctr_construct_arg
+    };
 
     Node* ret{ detail::FindInTable_(hasher, cmptr, self.cur_salt, cur_table,
                                     cur_bucket_size, key) };
@@ -691,28 +692,26 @@ constexpr void generic_hash_table::Cntr<CntrTplArgList>::Insert(this Cntr& self,
     auto& table_node_alctr{ meta::GetInstRefFromLike(
         self.table_node_alctr_like) };
 
-    multi_level_ptr_table::Cntr<ActiveMap, decltype(table_node_alctr)>
-        cur_table{
-            lifecycle::InternalConstructTag{},  //
-            static_cast<unsigned>(
-                integral_math::CeilLog(cur_bucket_size, branch_num)),  // level
-            branch_nums.elems,        // branch_nums
-            self.cur_table_node_cnt,  // elem_cnt
-            self.cur_table_root,      // root
-            table_node_alctr,         // nav_node_alctr_construct_arg
-        };
+    multi_level_table::Table<ActiveMap, decltype(table_node_alctr)> cur_table{
+        lifecycle::InternalConstructTag{},  //
+        static_cast<unsigned>(
+            integral_math::CeilLog(cur_bucket_size, branch_num)),  // level
+        branch_nums.elems,        // branch_nums
+        self.cur_table_node_cnt,  // elem_cnt
+        self.cur_table_root,      // root
+        table_node_alctr,         // nav_node_alctr_construct_arg
+    };
 
-    multi_level_ptr_table::Cntr<ActiveMap, decltype(table_node_alctr)>
-        nxt_table{
-            lifecycle::InternalConstructTag{},  //
-            nxt_bucket_size == 0 ? 0
-                                 : static_cast<unsigned>(integral_math::CeilLog(
-                                       nxt_bucket_size, branch_num)),
-            branch_nums.elems,        // branch_nums
-            self.nxt_table_node_cnt,  // elem_cnt
-            self.nxt_table_root,      // root
-            table_node_alctr,         // nav_node_alctr_construct_arg
-        };
+    multi_level_table::Table<ActiveMap, decltype(table_node_alctr)> nxt_table{
+        lifecycle::InternalConstructTag{},  //
+        nxt_bucket_size == 0 ? 0
+                             : static_cast<unsigned>(integral_math::CeilLog(
+                                   nxt_bucket_size, branch_num)),
+        branch_nums.elems,        // branch_nums
+        self.nxt_table_node_cnt,  // elem_cnt
+        self.nxt_table_root,      // root
+        table_node_alctr,         // nav_node_alctr_construct_arg
+    };
 
     if (0 < nxt_bucket_size) {
         detail::InsertToTable_(hasher, cmptr, self.nxt_salt, nxt_table,
@@ -745,28 +744,26 @@ constexpr void generic_hash_table::Cntr<CntrTplArgList>::Extract(
     auto& table_node_alctr{ meta::GetInstRefFromLike(
         self.table_node_alctr_like) };
 
-    multi_level_ptr_table::Cntr<ActiveMap, decltype(table_node_alctr)>
-        cur_table{
-            lifecycle::InternalConstructTag{},  //
-            static_cast<unsigned>(
-                integral_math::CeilLog(cur_bucket_size, branch_num)),  // level
-            branch_nums.elems,        // branch_nums
-            self.cur_table_node_cnt,  // elem_cnt
-            self.cur_table_root,      // root
-            table_node_alctr,         // nav_node_alctr_construct_arg
-        };
+    multi_level_table::Table<ActiveMap, decltype(table_node_alctr)> cur_table{
+        lifecycle::InternalConstructTag{},  //
+        static_cast<unsigned>(
+            integral_math::CeilLog(cur_bucket_size, branch_num)),  // level
+        branch_nums.elems,        // branch_nums
+        self.cur_table_node_cnt,  // elem_cnt
+        self.cur_table_root,      // root
+        table_node_alctr,         // nav_node_alctr_construct_arg
+    };
 
-    multi_level_ptr_table::Cntr<ActiveMap, decltype(table_node_alctr)>
-        nxt_table{
-            lifecycle::InternalConstructTag{},  //
-            nxt_bucket_size == 0 ? 0
-                                 : static_cast<unsigned>(integral_math::CeilLog(
-                                       nxt_bucket_size, branch_num)),
-            branch_nums.elems,        // branch_nums
-            self.nxt_table_node_cnt,  // elem_cnt
-            self.nxt_table_root,      // root
-            table_node_alctr,         // nav_node_alctr_construct_arg
-        };
+    multi_level_table::Table<ActiveMap, decltype(table_node_alctr)> nxt_table{
+        lifecycle::InternalConstructTag{},  //
+        nxt_bucket_size == 0 ? 0
+                             : static_cast<unsigned>(integral_math::CeilLog(
+                                   nxt_bucket_size, branch_num)),
+        branch_nums.elems,        // branch_nums
+        self.nxt_table_node_cnt,  // elem_cnt
+        self.nxt_table_root,      // root
+        table_node_alctr,         // nav_node_alctr_construct_arg
+    };
 
     TreeNode* n_root{ bin_tree::GetMostP(&n->tn).first };
 
@@ -798,37 +795,35 @@ generic_hash_table::Cntr<CntrTplArgList>::ExtractAny(this Cntr& self) {
     auto& table_node_alctr{ meta::GetInstRefFromLike(
         self.table_node_alctr_like) };
 
-    multi_level_ptr_table::Cntr<ActiveMap, decltype(table_node_alctr)>
-        cur_table{
-            lifecycle::InternalConstructTag{},  //
-            static_cast<unsigned>(
-                integral_math::CeilLog(cur_bucket_size, branch_num)),  // level
-            branch_nums.elems,        // branch_nums
-            self.cur_table_node_cnt,  // elem_cnt
-            self.cur_table_root,      // root
-            table_node_alctr,         // nav_node_alctr_construct_arg
-        };
+    multi_level_table::Table<ActiveMap, decltype(table_node_alctr)> cur_table{
+        lifecycle::InternalConstructTag{},  //
+        static_cast<unsigned>(
+            integral_math::CeilLog(cur_bucket_size, branch_num)),  // level
+        branch_nums.elems,        // branch_nums
+        self.cur_table_node_cnt,  // elem_cnt
+        self.cur_table_root,      // root
+        table_node_alctr,         // nav_node_alctr_construct_arg
+    };
 
-    multi_level_ptr_table::Cntr<ActiveMap, decltype(table_node_alctr)>
-        nxt_table{
-            lifecycle::InternalConstructTag{},  //
-            nxt_bucket_size == 0 ? 0
-                                 : static_cast<unsigned>(integral_math::CeilLog(
-                                       nxt_bucket_size, branch_num)),
-            branch_nums.elems,        // branch_nums
-            self.nxt_table_node_cnt,  // elem_cnt
-            self.nxt_table_root,      // root
-            table_node_alctr,         // nav_node_alctr_construct_arg
-        };
+    multi_level_table::Table<ActiveMap, decltype(table_node_alctr)> nxt_table{
+        lifecycle::InternalConstructTag{},  //
+        nxt_bucket_size == 0 ? 0
+                             : static_cast<unsigned>(integral_math::CeilLog(
+                                   nxt_bucket_size, branch_num)),
+        branch_nums.elems,        // branch_nums
+        self.nxt_table_node_cnt,  // elem_cnt
+        self.nxt_table_root,      // root
+        table_node_alctr,         // nav_node_alctr_construct_arg
+    };
 
-    multi_level_ptr_table::BranchNum branch_idxes[max_level];
+    multi_level_table::BranchNum branch_idxes[level_max];
 
     void** root_entry{ static_cast<void**>(cur_table.FindFirst(
         lin_seq_endpoint::acceptor::Acceptor<
-            lifecycle::LeftObjView<multi_level_ptr_table::BranchNum>>{
-            .data        = branch_idxes + (cur_table.level - 1),
-            .elem_stride = -static_cast<ptrdiff_t>(
-                sizeof(multi_level_ptr_table::BranchNum)),
+            lifecycle::LeftObjView<multi_level_table::BranchNum>>{
+            .data = branch_idxes + (cur_table.level - 1),
+            .elem_stride =
+                -static_cast<ptrdiff_t>(sizeof(multi_level_table::BranchNum)),
             .elem_cnt = cur_table.level,
         })) };
 
@@ -841,10 +836,10 @@ generic_hash_table::Cntr<CntrTplArgList>::ExtractAny(this Cntr& self) {
     if (new_root == nullptr) {
         cur_table.Erase(
             lin_seq_endpoint::provider::Provider<
-                lifecycle::ConstLeftObjView<multi_level_ptr_table::BranchNum>>{
+                lifecycle::ConstLeftObjView<multi_level_table::BranchNum>>{
                 .data        = branch_idxes + (cur_table.level - 1),
                 .elem_stride = -static_cast<ptrdiff_t>(
-                    sizeof(multi_level_ptr_table::BranchNum)),
+                    sizeof(multi_level_table::BranchNum)),
                 .elem_cnt = cur_table.level,
             });
     }
@@ -870,28 +865,26 @@ constexpr void generic_hash_table::Cntr<CntrTplArgList>::ExtractAll(
     auto& table_node_alctr{ meta::GetInstRefFromLike(
         self.table_node_alctr_like) };
 
-    multi_level_ptr_table::Cntr<ActiveMap, decltype(table_node_alctr)>
-        cur_table{
-            lifecycle::InternalConstructTag{},  //
-            static_cast<unsigned>(
-                integral_math::CeilLog(cur_bucket_size, branch_num)),  // level
-            branch_nums.elems,        // branch_nums
-            self.cur_table_node_cnt,  // elem_cnt
-            self.cur_table_root,      // root
-            table_node_alctr,         // nav_node_alctr_construct_arg
-        };
+    multi_level_table::Table<ActiveMap, decltype(table_node_alctr)> cur_table{
+        lifecycle::InternalConstructTag{},  //
+        static_cast<unsigned>(
+            integral_math::CeilLog(cur_bucket_size, branch_num)),  // level
+        branch_nums.elems,        // branch_nums
+        self.cur_table_node_cnt,  // elem_cnt
+        self.cur_table_root,      // root
+        table_node_alctr,         // nav_node_alctr_construct_arg
+    };
 
-    multi_level_ptr_table::Cntr<ActiveMap, decltype(table_node_alctr)>
-        nxt_table{
-            lifecycle::InternalConstructTag{},  //
-            nxt_bucket_size == 0 ? 0
-                                 : static_cast<unsigned>(integral_math::CeilLog(
-                                       nxt_bucket_size, branch_num)),
-            branch_nums.elems,        // branch_nums
-            self.nxt_table_node_cnt,  // elem_cnt
-            self.nxt_table_root,      // root
-            table_node_alctr,         // nav_node_alctr_construct_arg
-        };
+    multi_level_table::Table<ActiveMap, decltype(table_node_alctr)> nxt_table{
+        lifecycle::InternalConstructTag{},  //
+        nxt_bucket_size == 0 ? 0
+                             : static_cast<unsigned>(integral_math::CeilLog(
+                                   nxt_bucket_size, branch_num)),
+        branch_nums.elems,        // branch_nums
+        self.nxt_table_node_cnt,  // elem_cnt
+        self.nxt_table_root,      // root
+        table_node_alctr,         // nav_node_alctr_construct_arg
+    };
 
     cur_table.Disown();
     nxt_table.Disown();
@@ -924,28 +917,26 @@ constexpr bool generic_hash_table::Cntr<CntrTplArgList>::RunPending(
     auto& table_node_alctr{ meta::GetInstRefFromLike(
         self.table_node_alctr_like) };
 
-    multi_level_ptr_table::Cntr<ActiveMap, decltype(table_node_alctr)>
-        cur_table{
-            lifecycle::InternalConstructTag{},  //
-            static_cast<unsigned>(
-                integral_math::CeilLog(cur_bucket_size, branch_num)),  // level
-            branch_nums.elems,        // branch_nums
-            self.cur_table_node_cnt,  // elem_cnt
-            self.cur_table_root,      // root
-            table_node_alctr,         // nav_node_alctr_construct_arg
-        };
+    multi_level_table::Table<ActiveMap, decltype(table_node_alctr)> cur_table{
+        lifecycle::InternalConstructTag{},  //
+        static_cast<unsigned>(
+            integral_math::CeilLog(cur_bucket_size, branch_num)),  // level
+        branch_nums.elems,        // branch_nums
+        self.cur_table_node_cnt,  // elem_cnt
+        self.cur_table_root,      // root
+        table_node_alctr,         // nav_node_alctr_construct_arg
+    };
 
-    multi_level_ptr_table::Cntr<ActiveMap, decltype(table_node_alctr)>
-        nxt_table{
-            lifecycle::InternalConstructTag{},  //
-            nxt_bucket_size == 0 ? 0
-                                 : static_cast<unsigned>(integral_math::CeilLog(
-                                       nxt_bucket_size, branch_num)),
-            branch_nums.elems,        // branch_nums
-            self.nxt_table_node_cnt,  // elem_cnt
-            self.nxt_table_root,      // root
-            table_node_alctr,         // nav_node_alctr_construct_arg
-        };
+    multi_level_table::Table<ActiveMap, decltype(table_node_alctr)> nxt_table{
+        lifecycle::InternalConstructTag{},  //
+        nxt_bucket_size == 0 ? 0
+                             : static_cast<unsigned>(integral_math::CeilLog(
+                                   nxt_bucket_size, branch_num)),
+        branch_nums.elems,        // branch_nums
+        self.nxt_table_node_cnt,  // elem_cnt
+        self.nxt_table_root,      // root
+        table_node_alctr,         // nav_node_alctr_construct_arg
+    };
 
     detail::TryRunPending_(self, cur_table, nxt_table,
                            comparison_utils::BasicMax(4ULL, quota));
@@ -1024,41 +1015,39 @@ constexpr auto generic_hash_table::Cntr<CntrTplArgList>::GetEffFactor(
         meta::GetInstTypeFromLike<TableNodeAllocatorLike>>&>(
         meta::GetInstRefFromLike(self.table_node_alctr_like)) };
 
-    multi_level_ptr_table::Cntr<ActiveMap, decltype(table_node_alctr)>
-        cur_table{
-            lifecycle::InternalConstructTag{},  //
-            static_cast<unsigned>(
-                integral_math::CeilLog(cur_bucket_size, branch_num)),  // level
-            branch_nums.elems,        // branch_nums
-            self.cur_table_node_cnt,  // elem_cnt
-            self.cur_table_root,      // root
-            table_node_alctr,         // nav_node_alctr_construct_arg
-        };
+    multi_level_table::Table<ActiveMap, decltype(table_node_alctr)> cur_table{
+        lifecycle::InternalConstructTag{},  //
+        static_cast<unsigned>(
+            integral_math::CeilLog(cur_bucket_size, branch_num)),  // level
+        branch_nums.elems,        // branch_nums
+        self.cur_table_node_cnt,  // elem_cnt
+        self.cur_table_root,      // root
+        table_node_alctr,         // nav_node_alctr_construct_arg
+    };
 
-    multi_level_ptr_table::Cntr<ActiveMap, decltype(table_node_alctr)>
-        nxt_table{
-            lifecycle::InternalConstructTag{},  //
-            nxt_bucket_size == 0 ? 0
-                                 : static_cast<unsigned>(integral_math::CeilLog(
-                                       nxt_bucket_size, branch_num)),
-            branch_nums.elems,        // branch_nums
-            self.nxt_table_node_cnt,  // elem_cnt
-            self.nxt_table_root,      // root
-            table_node_alctr,         // nav_node_alctr_construct_arg
-        };
+    multi_level_table::Table<ActiveMap, decltype(table_node_alctr)> nxt_table{
+        lifecycle::InternalConstructTag{},  //
+        nxt_bucket_size == 0 ? 0
+                             : static_cast<unsigned>(integral_math::CeilLog(
+                                   nxt_bucket_size, branch_num)),
+        branch_nums.elems,        // branch_nums
+        self.nxt_table_node_cnt,  // elem_cnt
+        self.nxt_table_root,      // root
+        table_node_alctr,         // nav_node_alctr_construct_arg
+    };
 
     unsigned long long n_cnt{ 0 };
     unsigned long long depth_sum{ 0 };
 
-    multi_level_ptr_table::BranchNum branch_idxes[max_level];
+    multi_level_table::BranchNum branch_idxes[level_max];
 
     {
         void** root_entry{ static_cast<void**>(cur_table.FindFirst(
             lin_seq_endpoint::acceptor::Acceptor<
-                lifecycle::LeftObjView<multi_level_ptr_table::BranchNum>>{
+                lifecycle::LeftObjView<multi_level_table::BranchNum>>{
                 .data        = branch_idxes + (cur_table.level - 1),
                 .elem_stride = -static_cast<ptrdiff_t>(
-                    sizeof(multi_level_ptr_table::BranchNum)),
+                    sizeof(multi_level_table::BranchNum)),
                 .elem_cnt = cur_table.level,
             })) };
 
@@ -1071,18 +1060,17 @@ constexpr auto generic_hash_table::Cntr<CntrTplArgList>::GetEffFactor(
 
             root_entry = static_cast<void**>(cur_table.FindNextExcl(
                 lin_seq_endpoint::provider::Provider<
-                    lifecycle::ConstLeftObjView<
-                        multi_level_ptr_table::BranchNum>>{
+                    lifecycle::ConstLeftObjView<multi_level_table::BranchNum>>{
                     .data        = branch_idxes + (cur_table.level - 1),
                     .elem_stride = -static_cast<ptrdiff_t>(
-                        sizeof(multi_level_ptr_table::BranchNum)),
+                        sizeof(multi_level_table::BranchNum)),
                     .elem_cnt = cur_table.level,
                 },
                 lin_seq_endpoint::acceptor::Acceptor<
-                    lifecycle::LeftObjView<multi_level_ptr_table::BranchNum>>{
+                    lifecycle::LeftObjView<multi_level_table::BranchNum>>{
                     .data        = branch_idxes + (cur_table.level - 1),
                     .elem_stride = -static_cast<ptrdiff_t>(
-                        sizeof(multi_level_ptr_table::BranchNum)),
+                        sizeof(multi_level_table::BranchNum)),
                     .elem_cnt = cur_table.level,
                 }));
         }
@@ -1091,10 +1079,10 @@ constexpr auto generic_hash_table::Cntr<CntrTplArgList>::GetEffFactor(
     if (0 < nxt_bucket_size) {
         void** root_entry{ static_cast<void**>(nxt_table.FindFirst(
             lin_seq_endpoint::acceptor::Acceptor<
-                lifecycle::LeftObjView<multi_level_ptr_table::BranchNum>>{
+                lifecycle::LeftObjView<multi_level_table::BranchNum>>{
                 .data        = branch_idxes + (cur_table.level - 1),
                 .elem_stride = -static_cast<ptrdiff_t>(
-                    sizeof(multi_level_ptr_table::BranchNum)),
+                    sizeof(multi_level_table::BranchNum)),
                 .elem_cnt = cur_table.level,
             })) };
 
@@ -1107,18 +1095,17 @@ constexpr auto generic_hash_table::Cntr<CntrTplArgList>::GetEffFactor(
 
             root_entry = static_cast<void**>(nxt_table.FindNextExcl(
                 lin_seq_endpoint::provider::Provider<
-                    lifecycle::ConstLeftObjView<
-                        multi_level_ptr_table::BranchNum>>{
+                    lifecycle::ConstLeftObjView<multi_level_table::BranchNum>>{
                     .data        = branch_idxes + (cur_table.level - 1),
                     .elem_stride = -static_cast<ptrdiff_t>(
-                        sizeof(multi_level_ptr_table::BranchNum)),
+                        sizeof(multi_level_table::BranchNum)),
                     .elem_cnt = cur_table.level,
                 },
                 lin_seq_endpoint::acceptor::Acceptor<
-                    lifecycle::LeftObjView<multi_level_ptr_table::BranchNum>>{
+                    lifecycle::LeftObjView<multi_level_table::BranchNum>>{
                     .data        = branch_idxes + (cur_table.level - 1),
                     .elem_stride = -static_cast<ptrdiff_t>(
-                        sizeof(multi_level_ptr_table::BranchNum)),
+                        sizeof(multi_level_table::BranchNum)),
                     .elem_cnt = cur_table.level,
                 }));
         }
@@ -1221,28 +1208,26 @@ constexpr void generic_hash_table::Cntr<CntrTplArgList>::SanityCheck(
         meta::GetInstTypeFromLike<TableNodeAllocatorLike>>&>(
         meta::GetInstRefFromLike(self.table_node_alctr_like)) };
 
-    multi_level_ptr_table::Cntr<ActiveMap, decltype(table_node_alctr)>
-        cur_table{
-            lifecycle::InternalConstructTag{},  //
-            static_cast<unsigned>(
-                integral_math::CeilLog(cur_bucket_size, branch_num)),  // level
-            branch_nums.elems,        // branch_nums
-            self.cur_table_node_cnt,  // elem_cnt
-            self.cur_table_root,      // root
-            table_node_alctr,         // nav_node_alctr_construct_arg
-        };
+    multi_level_table::Table<ActiveMap, decltype(table_node_alctr)> cur_table{
+        lifecycle::InternalConstructTag{},  //
+        static_cast<unsigned>(
+            integral_math::CeilLog(cur_bucket_size, branch_num)),  // level
+        branch_nums.elems,        // branch_nums
+        self.cur_table_node_cnt,  // elem_cnt
+        self.cur_table_root,      // root
+        table_node_alctr,         // nav_node_alctr_construct_arg
+    };
 
-    multi_level_ptr_table::Cntr<ActiveMap, decltype(table_node_alctr)>
-        nxt_table{
-            lifecycle::InternalConstructTag{},  //
-            nxt_bucket_size == 0 ? 0
-                                 : static_cast<unsigned>(integral_math::CeilLog(
-                                       nxt_bucket_size, branch_num)),
-            branch_nums.elems,        // branch_nums
-            self.nxt_table_node_cnt,  // elem_cnt
-            self.nxt_table_root,      // root
-            table_node_alctr,         // nav_node_alctr_construct_arg
-        };
+    multi_level_table::Table<ActiveMap, decltype(table_node_alctr)> nxt_table{
+        lifecycle::InternalConstructTag{},  //
+        nxt_bucket_size == 0 ? 0
+                             : static_cast<unsigned>(integral_math::CeilLog(
+                                   nxt_bucket_size, branch_num)),
+        branch_nums.elems,        // branch_nums
+        self.nxt_table_node_cnt,  // elem_cnt
+        self.nxt_table_root,      // root
+        table_node_alctr,         // nav_node_alctr_construct_arg
+    };
 
     cur_table.SanityCheck(table_node_mr);
 
@@ -1250,15 +1235,15 @@ constexpr void generic_hash_table::Cntr<CntrTplArgList>::SanityCheck(
 
     size_t total_size{ 0 };
 
-    multi_level_ptr_table::BranchNum branch_idxes[max_level];
+    multi_level_table::BranchNum branch_idxes[level_max];
 
     {
         void** root_entry{ static_cast<void**>(cur_table.FindFirst(
             lin_seq_endpoint::acceptor::Acceptor<
-                lifecycle::LeftObjView<multi_level_ptr_table::BranchNum>>{
+                lifecycle::LeftObjView<multi_level_table::BranchNum>>{
                 .data        = branch_idxes + (cur_table.level - 1),
                 .elem_stride = -static_cast<ptrdiff_t>(
-                    sizeof(multi_level_ptr_table::BranchNum)),
+                    sizeof(multi_level_table::BranchNum)),
                 .elem_cnt = cur_table.level,
             })) };
 
@@ -1272,18 +1257,17 @@ constexpr void generic_hash_table::Cntr<CntrTplArgList>::SanityCheck(
 
             root_entry = static_cast<void**>(cur_table.FindNextExcl(
                 lin_seq_endpoint::provider::Provider<
-                    lifecycle::ConstLeftObjView<
-                        multi_level_ptr_table::BranchNum>>{
+                    lifecycle::ConstLeftObjView<multi_level_table::BranchNum>>{
                     .data        = branch_idxes + (cur_table.level - 1),
                     .elem_stride = -static_cast<ptrdiff_t>(
-                        sizeof(multi_level_ptr_table::BranchNum)),
+                        sizeof(multi_level_table::BranchNum)),
                     .elem_cnt = cur_table.level,
                 },
                 lin_seq_endpoint::acceptor::Acceptor<
-                    lifecycle::LeftObjView<multi_level_ptr_table::BranchNum>>{
+                    lifecycle::LeftObjView<multi_level_table::BranchNum>>{
                     .data        = branch_idxes + (cur_table.level - 1),
                     .elem_stride = -static_cast<ptrdiff_t>(
-                        sizeof(multi_level_ptr_table::BranchNum)),
+                        sizeof(multi_level_table::BranchNum)),
                     .elem_cnt = cur_table.level,
                 }));
         }
@@ -1292,10 +1276,10 @@ constexpr void generic_hash_table::Cntr<CntrTplArgList>::SanityCheck(
     if (0 < nxt_bucket_size) {
         void** root_entry{ static_cast<void**>(nxt_table.FindFirst(
             lin_seq_endpoint::acceptor::Acceptor<
-                lifecycle::LeftObjView<multi_level_ptr_table::BranchNum>>{
+                lifecycle::LeftObjView<multi_level_table::BranchNum>>{
                 .data        = branch_idxes + (cur_table.level - 1),
                 .elem_stride = -static_cast<ptrdiff_t>(
-                    sizeof(multi_level_ptr_table::BranchNum)),
+                    sizeof(multi_level_table::BranchNum)),
                 .elem_cnt = cur_table.level,
             })) };
 
@@ -1309,18 +1293,17 @@ constexpr void generic_hash_table::Cntr<CntrTplArgList>::SanityCheck(
 
             root_entry = static_cast<void**>(nxt_table.FindNextExcl(
                 lin_seq_endpoint::provider::Provider<
-                    lifecycle::ConstLeftObjView<
-                        multi_level_ptr_table::BranchNum>>{
+                    lifecycle::ConstLeftObjView<multi_level_table::BranchNum>>{
                     .data        = branch_idxes + (cur_table.level - 1),
                     .elem_stride = -static_cast<ptrdiff_t>(
-                        sizeof(multi_level_ptr_table::BranchNum)),
+                        sizeof(multi_level_table::BranchNum)),
                     .elem_cnt = cur_table.level,
                 },
                 lin_seq_endpoint::acceptor::Acceptor<
-                    lifecycle::LeftObjView<multi_level_ptr_table::BranchNum>>{
+                    lifecycle::LeftObjView<multi_level_table::BranchNum>>{
                     .data        = branch_idxes + (cur_table.level - 1),
                     .elem_stride = -static_cast<ptrdiff_t>(
-                        sizeof(multi_level_ptr_table::BranchNum)),
+                        sizeof(multi_level_table::BranchNum)),
                     .elem_cnt = cur_table.level,
                 }));
         }

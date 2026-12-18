@@ -866,7 +866,7 @@ constexpr void CheckDecoder_(
     ZETA_Core_DebugUtils_Diag_PromiseAssert(decoder.depth <= decoder.max_depth);
 }
 
-template <seq_endpoint::provider::IsProvider<unicode::unichar_t>
+template <seq_endpoint::provider::IsProviderInstOrRef<unicode::unichar_t>
               CodepointProviderLike>
 constexpr bool CodepointIsEnd_(
     json_utils::Decoder<CodepointProviderLike> const& decoder) {

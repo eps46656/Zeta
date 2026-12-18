@@ -14,21 +14,21 @@
 
 namespace zeta::core_test::staging_seg_vector_utils {
 
-template <core::seg_vector::Family family,
+template <core::seg_vector::StagingMode staging_mode,
           core::seq_cntr::IsSeqCntrInst HeteroOriginInst,
           core::seg_vector::MaterializationPolicy mat_policy,
           core::allocator::IsAllocatorLike SegAllocatorLike,
           core::allocator::IsAllocatorLike DataAllocatorLike>
 constexpr void Destroy(void* ssv);
 
-template <core::seg_vector::Family family,
+template <core::seg_vector::StagingMode staging_mode,
           core::seq_cntr::IsSeqCntrInst HeteroOriginInst,
           core::seg_vector::MaterializationPolicy mat_policy,
           core::allocator::IsAllocatorLike SegAllocatorLike,
           core::allocator::IsAllocatorLike DataAllocatorLike>
 constexpr void SanityCheck(void const* ssv);
 
-template <core::seg_vector::Family family,
+template <core::seg_vector::StagingMode staging_mode,
           core::seq_cntr::IsSeqCntrInst HeteroOriginInst,
           core::seg_vector::MaterializationPolicy mat_policy,
           core::allocator::IsAllocatorLike SegAllocatorLike,
@@ -36,40 +36,40 @@ template <core::seg_vector::Family family,
           typename... ConstructArgs>
 constexpr auto* Create(ConstructArgs&&... construct_args) {
     auto* ssv{ new core::seg_vector::StagingSegVector<
-        family, HeteroOriginInst, mat_policy, SegAllocatorLike,
+        staging_mode, HeteroOriginInst, mat_policy, SegAllocatorLike,
         DataAllocatorLike>{
         core::meta::Forward<ConstructArgs>(construct_args)... } };
 
     seq_cntr_utils::AddSanityCheckFunc(
-        ssv, SanityCheck<family, HeteroOriginInst, mat_policy, SegAllocatorLike,
-                         DataAllocatorLike>);
+        ssv, SanityCheck<staging_mode, HeteroOriginInst, mat_policy,
+                         SegAllocatorLike, DataAllocatorLike>);
 
     seq_cntr_utils::AddDestroyFunc(
-        ssv, Destroy<family, HeteroOriginInst, mat_policy, SegAllocatorLike,
-                     DataAllocatorLike>);
+        ssv, Destroy<staging_mode, HeteroOriginInst, mat_policy,
+                     SegAllocatorLike, DataAllocatorLike>);
 
     return ssv;
 }
 
-template <core::seg_vector::Family family,
+template <core::seg_vector::StagingMode staging_mode,
           core::seq_cntr::IsSeqCntrInst HeteroOriginInst,
           core::seg_vector::MaterializationPolicy mat_policy,
           core::allocator::IsAllocatorLike SegAllocatorLike,
           core::allocator::IsAllocatorLike DataAllocatorLike>
 constexpr void Destroy(void* sv_) {
     delete static_cast<core::seg_vector::StagingSegVector<
-        family, HeteroOriginInst, mat_policy, SegAllocatorLike,
+        staging_mode, HeteroOriginInst, mat_policy, SegAllocatorLike,
         DataAllocatorLike>*>(sv_);
 }
 
-template <core::seg_vector::Family family,
+template <core::seg_vector::StagingMode staging_mode,
           core::seq_cntr::IsSeqCntrInst HeteroOriginInst,
           core::seg_vector::MaterializationPolicy mat_policy,
           core::allocator::IsAllocatorLike SegAllocatorLike,
           core::allocator::IsAllocatorLike DataAllocatorLike>
 constexpr void SanityCheck(void const* sv_) {
     auto* ssv{ static_cast<core::seg_vector::StagingSegVector<
-        family, HeteroOriginInst, mat_policy, SegAllocatorLike,
+        staging_mode, HeteroOriginInst, mat_policy, SegAllocatorLike,
         DataAllocatorLike> const*>(sv_) };
 
     if (ssv == nullptr) { return; }
@@ -86,24 +86,26 @@ constexpr void SanityCheck(void const* sv_) {
         core::meta::GetInstRefFromLike(ssv->data_alctr_like).mem_recorder);
 }
 
-template <core::seg_vector::Family family,
+template <core::seg_vector::StagingMode staging_mode,
           core::seq_cntr::IsSeqCntrInst HeteroOriginInst,
           core::seg_vector::MaterializationPolicy mat_policy,
           core::allocator::IsAllocatorLike SegAllocatorLike,
           core::allocator::IsAllocatorLike DataAllocatorLike,
           typename... ConstructArgs>
-constexpr core::seg_vector::StagingSegVector<
-    family, HeteroOriginInst, mat_policy, SegAllocatorLike, DataAllocatorLike>*
+constexpr core::seg_vector::StagingSegVector<staging_mode, HeteroOriginInst,
+                                             mat_policy, SegAllocatorLike,
+                                             DataAllocatorLike>*
 FuzzingCreate(
     random::RandomContext& random_context,
     core::debug_staging_deque::Cntr<typename core::seg_vector::StagingSegVector<
-        family, HeteroOriginInst, mat_policy, SegAllocatorLike,
+        staging_mode, HeteroOriginInst, mat_policy, SegAllocatorLike,
         DataAllocatorLike>::Elem> const* dsd,
     ConstructArgs&&... construct_args) {
-    auto* ssv{ (Create<family, HeteroOriginInst, mat_policy, SegAllocatorLike,
-                       DataAllocatorLike>)(core::meta::
-                                               Forward<ConstructArgs>(
-                                                   construct_args)...) };
+    auto* ssv{ (
+        Create<staging_mode, HeteroOriginInst, mat_policy, SegAllocatorLike,
+               DataAllocatorLike>)(core::meta::
+                                       Forward<ConstructArgs>(
+                                           construct_args)...) };
 
     using StagingSeg = core::meta::RemoveConstReference<decltype(*ssv)>;
 
@@ -240,7 +242,7 @@ FuzzingCreate(
         core::bin_tree::AddDiffSize(n, seg_elem_cnt);
     }
 
-    (SanityCheck<family, HeteroOriginInst, mat_policy, SegAllocatorLike,
+    (SanityCheck<staging_mode, HeteroOriginInst, mat_policy, SegAllocatorLike,
                  DataAllocatorLike>)(ssv);
 
     return ssv;

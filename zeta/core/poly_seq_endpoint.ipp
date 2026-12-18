@@ -174,7 +174,7 @@ constexpr size_t poly_seq_endpoint::provider::Provider<Elem>::Transfer(
     }
 }
 
-static_assert(seq_endpoint::acceptor::IsAcceptor<
+static_assert(seq_endpoint::acceptor::IsAcceptorInstOrRef<
               poly_seq_endpoint::acceptor::Acceptor<int>, int>);
 
 static_assert(seq_endpoint::provider::IsProvider<

@@ -37,7 +37,7 @@ struct EncodeResult {
 template <integral::IsUnsignedIntegralType DigitIntegral,
           IsEndiannessLike EndiannessLike, size_t DigitWidth,
           typename DigitCntLike, integral::IsIntegralType SrcIntegral,
-          seq_endpoint::acceptor::IsAcceptor<DigitIntegral> Acceptor>
+          seq_endpoint::acceptor::IsAcceptorInstOrRef<DigitIntegral> Acceptor>
     requires requires {
         requires 0 < DigitWidth;
         requires DigitWidth <= integral::WidthOf<DigitIntegral>;
@@ -63,7 +63,7 @@ struct DecodeResult {
 template <IsEndiannessLike EndiannessLike,
           integral::IsUnsignedIntegralType DigitIntegral, size_t DigitWidth,
           typename DigitCntLike, integral::IsIntegralType DstIntegral,
-          seq_endpoint::provider::IsProvider<DigitIntegral> Provider>
+          seq_endpoint::provider::IsProviderInstOrRef<DigitIntegral> Provider>
     requires requires {
         requires 0 < DigitWidth;
         requires DigitWidth <= integral::WidthOf<DigitIntegral>;

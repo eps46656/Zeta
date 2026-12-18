@@ -39,6 +39,17 @@ constexpr circular_array::Cursor& circular_array::Cursor::operator=(
     mem_ops::MemCopy(this, &src_cursor, sizeof(Cursor));
     return *this;
 }
+constexpr size_t circular_array::RotIdx(size_t rot, size_t idx,
+                                        size_t slot_cnt) {
+    ZETA_Core_DebugUtils_Diag_PromiseAssert(0 < slot_cnt);
+    ZETA_Core_DebugUtils_Diag_PromiseAssert(rot < slot_cnt);
+    ZETA_Core_DebugUtils_Diag_PromiseAssert(idx < slot_cnt);
+    ZETA_Core_DebugUtils_Diag_PromiseAssert(slot_cnt <= ZETA_Core_max_capacity);
+
+    size_t k{ rot + idx };
+
+    return k < slot_cnt ? k : k - slot_cnt;
+}
 
 template <meta::IsObjectType Elem>
 constexpr Elem* circular_array::ReferElem(Elem* data, size_t elem_stride,
@@ -46,14 +57,9 @@ constexpr Elem* circular_array::ReferElem(Elem* data, size_t elem_stride,
                                           size_t idx) {
     ZETA_Core_DebugUtils_Diag_PromiseAssert(data != nullptr);
     ZETA_Core_DebugUtils_Diag_PromiseAssert(0 < elem_stride);
-    ZETA_Core_DebugUtils_Diag_PromiseAssert(rot < slot_cnt);
-    ZETA_Core_DebugUtils_Diag_PromiseAssert(idx < slot_cnt);
-    ZETA_Core_DebugUtils_Diag_PromiseAssert(slot_cnt <= ZETA_Core_max_capacity);
 
-    size_t k{ rot + idx };
-
-    return ptr_utils::PtrByteInc(
-        data, elem_stride * (k < slot_cnt ? k : k - slot_cnt));
+    return ptr_utils::PtrByteInc(data,
+                                 elem_stride * (RotIdx)(rot, idx, slot_cnt));
 }
 
 constexpr size_t circular_array::GetLongestContPred(size_t elem_cnt,
@@ -70,6 +76,27 @@ constexpr size_t circular_array::GetLongestContPred(size_t elem_cnt,
     return ret;
 }
 
+template <meta::IsObjectType Elem>
+constexpr pair::Pair<Elem*, size_t>
+circular_array::ReferElemWithLongestContPred(Elem* data, size_t elem_stride,
+                                             size_t elem_cnt, size_t slot_cnt,
+                                             size_t rot, size_t idx) {
+    ZETA_Core_DebugUtils_Diag_PromiseAssert(data != nullptr);
+    ZETA_Core_DebugUtils_Diag_PromiseAssert(rot == 0 || rot < slot_cnt);
+    ZETA_Core_DebugUtils_Diag_PromiseAssert(idx < elem_cnt);
+    ZETA_Core_DebugUtils_Diag_PromiseAssert(elem_cnt <= slot_cnt);
+
+    size_t k{ slot_cnt - rot };
+
+    if (idx < k) {
+        return { ptr_utils::PtrByteInc(data, elem_stride * (rot + idx)),
+                 idx + 1 };
+    }
+
+    return { ptr_utils::PtrByteInc(data, elem_stride * (idx - k)),
+             idx - k + 1 };
+}
+
 constexpr size_t circular_array::GetLongestContSucr(size_t elem_cnt,
                                                     size_t slot_cnt, size_t rot,
                                                     size_t idx) {
@@ -82,6 +109,31 @@ constexpr size_t circular_array::GetLongestContSucr(size_t elem_cnt,
     size_t ret{ (elem_cnt <= k || k <= idx) ? elem_cnt - idx : k - idx };
 
     return ret;
+}
+
+template <meta::IsObjectType Elem>
+constexpr pair::Pair<Elem*, size_t>
+circular_array::ReferElemWithLongestContSucr(Elem* data, size_t elem_stride,
+                                             size_t elem_cnt, size_t slot_cnt,
+                                             size_t rot, size_t idx) {
+    ZETA_Core_DebugUtils_Diag_PromiseAssert(data != nullptr);
+    ZETA_Core_DebugUtils_Diag_PromiseAssert(rot == 0 || rot < slot_cnt);
+    ZETA_Core_DebugUtils_Diag_PromiseAssert(idx < elem_cnt);
+    ZETA_Core_DebugUtils_Diag_PromiseAssert(elem_cnt <= slot_cnt);
+
+    size_t rot_idx{ rot + idx };
+
+    if (slot_cnt <= rot_idx) {
+        return { ptr_utils::PtrByteInc(data,
+                                       elem_stride * (rot_idx - slot_cnt)),
+                 elem_cnt - idx };
+    }
+
+    size_t k{ slot_cnt - rot };
+
+    if (elem_cnt < k) { k = elem_cnt; }
+
+    return { ptr_utils::PtrByteInc(data, elem_stride * rot_idx), k - idx };
 }
 
 namespace circular_array::detail {
@@ -136,77 +188,113 @@ template <Direction_ direction, lifecycle::IsDstStorageView DstStorageView,
 constexpr void DataTransfer_(meta::ValueWrapper<Direction_, direction>,
                              DstStorageView dst_data, SrcStorageView src_data,
                              size_t dst_elem_stride, size_t src_elem_stride,
-                             size_t dst_rot, size_t src_rot,
-                             size_t dst_elem_cnt, size_t src_elem_cnt,
                              size_t dst_slot_cnt, size_t src_slot_cnt,
-                             size_t dst_beg, size_t src_beg, size_t cnt) {
-    size_t dst_idx;
-    size_t src_idx;
+                             size_t dst_phy_idx, size_t src_phy_idx,
+                             size_t cnt) {
+    using DstElem = DstStorageView::Obj;
+    using SrcElem = SrcStorageView::Obj;
+
+    ZETA_Core_DebugUtils_Diag_PromiseAssert(!dst_data.IsNull());
+    ZETA_Core_DebugUtils_Diag_PromiseAssert(!src_data.IsNull());
+
+    ZETA_Core_DebugUtils_Diag_PromiseAssert(0 < dst_elem_stride);
+    ZETA_Core_DebugUtils_Diag_PromiseAssert(0 < src_elem_stride);
+
+    ZETA_Core_DebugUtils_Diag_PromiseAssert(dst_phy_idx < dst_slot_cnt);
+    ZETA_Core_DebugUtils_Diag_PromiseAssert(src_phy_idx < src_slot_cnt);
+
+    ZETA_Core_DebugUtils_Diag_PromiseAssert(dst_slot_cnt <
+                                            ZETA_Core_max_capacity);
+    ZETA_Core_DebugUtils_Diag_PromiseAssert(src_slot_cnt <
+                                            ZETA_Core_max_capacity);
+
+    ZETA_Core_DebugUtils_Diag_PromiseAssert(0 < cnt);
+
+    DstElem* dst_end{ ptr_utils::PtrByteInc(dst_data.ptr,
+                                            dst_elem_stride * dst_slot_cnt) };
+
+    SrcElem* src_end{ ptr_utils::PtrByteInc(src_data.ptr,
+                                            src_elem_stride * src_slot_cnt) };
 
     if constexpr (direction == Direction_::L) {
-        dst_idx = dst_beg + cnt - 1;
-        src_idx = src_beg + cnt - 1;
+        ++dst_phy_idx;
+        ++src_phy_idx;
     } else if constexpr (direction == Direction_::R) {
-        dst_idx = dst_beg;
-        src_idx = src_beg;
     } else {
         static_assert(false);
     }
 
-    while (0 < cnt) {
+    DstElem* dst_elem{ ptr_utils::PtrByteInc(dst_data.ptr,
+                                             dst_elem_stride * dst_phy_idx) };
+
+    SrcElem* src_elem{ ptr_utils::PtrByteInc(src_data.ptr,
+                                             src_elem_stride * src_phy_idx) };
+
+    for (;;) {
         size_t cur_cnt;
 
         if constexpr (direction == Direction_::L) {
-            cur_cnt = comparison_utils::BasicMin(
-                cnt,
-                (GetLongestContPred)(dst_elem_cnt, dst_slot_cnt, dst_rot,
-                                     dst_idx + 1),
-                (GetLongestContPred)(src_elem_cnt, src_slot_cnt, src_rot,
-                                     src_idx + 1));
+            cur_cnt = comparison_utils::BasicMin(cnt, dst_phy_idx, src_phy_idx);
         } else if constexpr (direction == Direction_::R) {
             cur_cnt = comparison_utils::BasicMin(
-                cnt,
-                (GetLongestContSucr)(dst_elem_cnt, dst_slot_cnt, dst_rot,
-                                     dst_idx),
-                (GetLongestContSucr)(src_elem_cnt, src_slot_cnt, src_rot,
-                                     src_idx));
+                cnt, dst_slot_cnt - dst_phy_idx, src_slot_cnt - src_phy_idx);
         } else {
             static_assert(false);
         }
 
-        auto* dst_iter{ (ReferElem)(dst_data.ptr, dst_elem_stride, dst_slot_cnt,
-                                    dst_rot, dst_idx) };
-
-        auto* src_iter{ (ReferElem)(src_data.ptr, src_elem_stride, src_slot_cnt,
-                                    src_rot, src_idx) };
-
         if constexpr (direction == Direction_::L) {
-            for (size_t i{ cur_cnt }; 0 < i;
-                 --i,
-                 dst_iter = ptr_utils::PtrByteDec(dst_iter, dst_elem_stride),
-                 src_iter = ptr_utils::PtrByteDec(src_iter, src_elem_stride)) {
-                lifecycle::StorageTransfer(DstStorageView{ dst_iter },
-                                           SrcStorageView{ src_iter });
+            for (size_t i{ cur_cnt }; 0 < i; --i) {
+                dst_elem = ptr_utils::PtrByteDec(dst_elem, dst_elem_stride);
+                src_elem = ptr_utils::PtrByteDec(src_elem, src_elem_stride);
+                lifecycle::StorageTransfer(DstStorageView{ dst_elem },
+                                           SrcStorageView{ src_elem });
             }
-
-            dst_idx -= cur_cnt;
-            src_idx -= cur_cnt;
         } else if constexpr (direction == Direction_::R) {
-            for (size_t i{ cur_cnt }; 0 < i;
-                 --i,
-                 dst_iter = ptr_utils::PtrByteInc(dst_iter, dst_elem_stride),
-                 src_iter = ptr_utils::PtrByteInc(src_iter, src_elem_stride)) {
-                lifecycle::StorageTransfer(DstStorageView{ dst_iter },
-                                           SrcStorageView{ src_iter });
+            for (size_t i{ cur_cnt }; 0 < i; --i) {
+                lifecycle::StorageTransfer(DstStorageView{ dst_elem },
+                                           SrcStorageView{ src_elem });
+                dst_elem = ptr_utils::PtrByteInc(dst_elem, dst_elem_stride);
+                src_elem = ptr_utils::PtrByteInc(src_elem, src_elem_stride);
             }
-
-            dst_idx += cur_cnt;
-            src_idx += cur_cnt;
         } else {
             static_assert(false);
         }
 
         cnt -= cur_cnt;
+
+        if (cnt == 0) { break; }
+
+        if constexpr (direction == Direction_::L) {
+            if (dst_data.ptr == dst_elem) {
+                dst_phy_idx = dst_slot_cnt;
+                dst_elem    = dst_end;
+            } else {
+                dst_phy_idx -= cur_cnt;
+            }
+
+            if (src_data.ptr == src_elem) {
+                src_phy_idx = src_slot_cnt;
+                src_elem    = src_end;
+            } else {
+                src_phy_idx -= cur_cnt;
+            }
+        } else if constexpr (direction == Direction_::R) {
+            if (dst_elem == dst_end) {
+                dst_phy_idx = 0;
+                dst_elem    = dst_data.ptr;
+            } else {
+                dst_phy_idx += cur_cnt;
+            }
+
+            if (src_elem == src_end) {
+                src_phy_idx = 0;
+                src_elem    = src_data.ptr;
+            } else {
+                src_phy_idx += cur_cnt;
+            }
+        } else {
+            static_assert(false);
+        }
     }
 }
 
@@ -215,14 +303,22 @@ template <
         EndpointTag,
     lifecycle::IsStorageView StorageView, typename Endpoint>
 constexpr void EndpointTransfer_(EndpointTag, StorageView data,
-                                 size_t elem_stride, size_t rot,
-                                 size_t elem_cnt, size_t slot_cnt, size_t beg,
-                                 size_t cnt, Endpoint&& endpoint) {
-    while (0 < cnt) {
-        size_t cur_cnt{ comparison_utils::BasicMin(
-            cnt, (GetLongestContSucr)(elem_cnt, slot_cnt, rot, beg)) };
+                                 size_t elem_stride, size_t slot_cnt,
+                                 size_t phy_idx, size_t cnt,
+                                 Endpoint&& endpoint) {
+    using Elem = StorageView::Obj;
 
-        auto* elem{ (ReferElem)(data.ptr, elem_stride, slot_cnt, rot, beg) };
+    ZETA_Core_DebugUtils_Diag_PromiseAssert(!data.IsNull());
+    ZETA_Core_DebugUtils_Diag_PromiseAssert(0 < elem_stride);
+    ZETA_Core_DebugUtils_Diag_PromiseAssert(phy_idx < slot_cnt);
+    ZETA_Core_DebugUtils_Diag_PromiseAssert(slot_cnt < ZETA_Core_max_capacity);
+
+    ZETA_Core_DebugUtils_Diag_PromiseAssert(0 < cnt);
+
+    Elem* elem{ ptr_utils::PtrByteInc(data.ptr, elem_stride * phy_idx) };
+
+    for (;;) {
+        size_t cur_cnt{ comparison_utils::BasicMin(cnt, slot_cnt - phy_idx) };
 
         if constexpr (meta::IsSame<EndpointTag, seq_endpoint::acceptor::Tag>) {
             seq_endpoint::acceptor::Transfer(
@@ -237,8 +333,11 @@ constexpr void EndpointTransfer_(EndpointTag, StorageView data,
             static_assert(false);
         }
 
-        beg += cur_cnt;
         cnt -= cur_cnt;
+        if (cnt == 0) { break; }
+
+        phy_idx = 0;
+        elem    = data.ptr;
     }
 }
 
@@ -297,22 +396,24 @@ constexpr void circular_array::SegTransfer(DstCntr&& dst_cntr,
 
 VEC_FW_COPY:
     {
-        detail::DataTransfer_(
-            meta::AutoValueWrapper<detail::Direction_::R>{},
-            DstStorageView{ dst_data }, SrcStorageView{ src_data },
-            dst_elem_stride, src_elem_stride, dst_rot, src_rot, dst_elem_cnt,
-            src_elem_cnt, dst_slot_cnt, src_slot_cnt, dst_beg, src_beg, cnt);
+        detail::DataTransfer_(meta::AutoValueWrapper<detail::Direction_::R>{},
+                              DstStorageView{ dst_data },
+                              SrcStorageView{ src_data }, dst_elem_stride,
+                              src_elem_stride, dst_slot_cnt, src_slot_cnt,
+                              (RotIdx)(dst_rot, dst_beg, dst_slot_cnt),
+                              (RotIdx)(src_rot, src_beg, src_slot_cnt), cnt);
 
         return;
     }
 
 VEC_BW_MOVE:
     {
-        detail::DataTransfer_(
-            meta::AutoValueWrapper<detail::Direction_::L>{},
-            DstStorageView{ dst_data }, SrcStorageView{ src_data },
-            dst_elem_stride, src_elem_stride, dst_rot, src_rot, dst_elem_cnt,
-            src_elem_cnt, dst_slot_cnt, src_slot_cnt, dst_beg, src_beg, cnt);
+        detail::DataTransfer_(meta::AutoValueWrapper<detail::Direction_::L>{},
+                              DstStorageView{ dst_data },
+                              SrcStorageView{ src_data }, dst_elem_stride,
+                              src_elem_stride, dst_slot_cnt, src_slot_cnt,
+                              (RotIdx)(dst_rot, dst_beg, dst_slot_cnt),
+                              (RotIdx)(src_rot, src_beg, src_slot_cnt), cnt);
 
         return;
     }
@@ -668,9 +769,9 @@ template <lifecycle::StorageSemantics cntr_semantics, meta::IsObjectType Elem,
           ReadWriteOp_ op,
           typename Endpoint>
 constexpr void ReadWrite_  // NOLINT(misc-use-internal-linkage)
-    (lifecycle::StorageView<cntr_semantics, Cntr<Elem>> self_view,
-     meta::ValueWrapper<ReadWriteOp_, op>, size_t idx, size_t cnt,
-     Endpoint&& endpoint, Cursor* dst_cursor)
+    (meta::ValueWrapper<lifecycle::StorageSemantics, cntr_semantics>,
+     Cntr<Elem>& self, meta::ValueWrapper<ReadWriteOp_, op>, size_t idx,
+     size_t cnt, Endpoint&& endpoint, Cursor* dst_cursor)
     requires requires {
         requires(cntr_semantics == lifecycle::StorageSemantics::LeftObj ||
                  cntr_semantics == lifecycle::StorageSemantics::ConstLeftObj ||
@@ -693,8 +794,6 @@ constexpr void ReadWrite_  // NOLINT(misc-use-internal-linkage)
             seq_endpoint::acceptor::IsAcceptorInstOrRef<Endpoint, Elem>);
     }
 {
-    auto&& self{ self_view.GetRef() };
-
     (CheckCntr_)(self);
 
     Elem* data{ self.data };
@@ -719,12 +818,12 @@ constexpr void ReadWrite_  // NOLINT(misc-use-internal-linkage)
         (EndpointTransfer_)(
             seq_endpoint::acceptor::Tag{},
             lifecycle::StorageView<cntr_semantics, Elem>{ data }, elem_stride,
-            rot, elem_cnt, slot_cnt, idx, cnt, endpoint);
+            slot_cnt, (RotIdx)(rot, idx, slot_cnt), cnt, endpoint);
     } else if constexpr (op == ReadWriteOp_::Write) {
         (EndpointTransfer_)(
             seq_endpoint::provider::Tag{},
             lifecycle::StorageView<cntr_semantics, Elem>{ data }, elem_stride,
-            rot, elem_cnt, slot_cnt, idx, cnt, endpoint);
+            slot_cnt, (RotIdx)(rot, idx, slot_cnt), cnt, endpoint);
     } else {
         static_assert(false);
     }
@@ -752,9 +851,10 @@ constexpr void circular_array::Cntr<Elem>::Read(this auto&& self, seq_cntr::Tag,
     detail::CheckCursor_(self, pos_cursor);
 
     detail::ReadWrite_(
-        lifecycle::MakeStorageView(meta::Forward<decltype(self)>(self)),
-        meta::AutoValueWrapper<detail::ReadWriteOp_::Read>{}, pos_cursor->idx,
-        cnt, acceptor, dst_cursor);
+        meta::AutoValueWrapper<
+            lifecycle::InferStorageSemanticsFromReference<decltype(self)>>{},
+        self, meta::AutoValueWrapper<detail::ReadWriteOp_::Read>{},
+        pos_cursor->idx, cnt, acceptor, dst_cursor);
 
 #if ZETA_Core_DebugEnable
     pos_cursor->stamp = self.stamp;
@@ -770,9 +870,10 @@ constexpr void circular_array::Cntr<Elem>::Write(
     detail::CheckCursor_(self, pos_cursor);
 
     detail::ReadWrite_(
-        lifecycle::MakeStorageView(meta::Forward<decltype(self)>(self)),
-        meta::AutoValueWrapper<detail::ReadWriteOp_::Write>{}, pos_cursor->idx,
-        cnt, provider, dst_cursor);
+        meta::AutoValueWrapper<
+            lifecycle::InferStorageSemanticsFromReference<decltype(self)>>{},
+        self, meta::AutoValueWrapper<detail::ReadWriteOp_::Write>{},
+        pos_cursor->idx, cnt, provider, dst_cursor);
 
 #if ZETA_Core_DebugEnable
     pos_cursor->stamp = self.stamp;
@@ -788,8 +889,9 @@ constexpr void circular_array::Cntr<Elem>::ReadWrite(
     detail::CheckCursor_(self, pos_cursor);
 
     detail::ReadWrite_(
-        lifecycle::MakeStorageView(meta::Forward<decltype(self)>(self)),
-        meta::AutoValueWrapper<detail::ReadWriteOp_::ReadWrite>{},
+        meta::AutoValueWrapper<
+            lifecycle::InferStorageSemanticsFromReference<decltype(self)>>{},
+        self, meta::AutoValueWrapper<detail::ReadWriteOp_::ReadWrite>{},
         pos_cursor->idx, cnt, acceptor, dst_cursor);
 
 #if ZETA_Core_DebugEnable
@@ -802,8 +904,9 @@ template <seq_endpoint::acceptor::IsAcceptorInstOrRef<Elem> AcceptorInstOrRef>
 constexpr void circular_array::Cntr<Elem>::IdxRead(
     this auto&& self, size_t idx, size_t cnt, AcceptorInstOrRef&& acceptor) {
     detail::ReadWrite_(
-        lifecycle::MakeStorageView(meta::Forward<decltype(self)>(self)),
-        meta::AutoValueWrapper<detail::ReadWriteOp_::Read>{}, idx, cnt,
+        meta::AutoValueWrapper<
+            lifecycle::InferStorageSemanticsFromReference<decltype(self)>>{},
+        self, meta::AutoValueWrapper<detail::ReadWriteOp_::Read>{}, idx, cnt,
         acceptor, nullptr);
 }
 
@@ -813,8 +916,9 @@ constexpr void circular_array::Cntr<Elem>::IdxWrite(
     this meta::IsNonConstTypeWithoutReference auto&& self, size_t idx,
     size_t cnt, ProviderInstOrRef&& provider) {
     detail::ReadWrite_(
-        lifecycle::MakeStorageView(meta::Forward<decltype(self)>(self)),
-        meta::AutoValueWrapper<detail::ReadWriteOp_::Write>{}, idx, cnt,
+        meta::AutoValueWrapper<
+            lifecycle::InferStorageSemanticsFromReference<decltype(self)>>{},
+        self, meta::AutoValueWrapper<detail::ReadWriteOp_::Write>{}, idx, cnt,
         provider, nullptr);
 }
 
@@ -824,9 +928,10 @@ constexpr void circular_array::Cntr<Elem>::IdxReadWrite(
     this meta::IsNonConstTypeWithoutReference auto&& self, size_t idx,
     size_t cnt, AcceptorInstOrRef&& acceptor) {
     detail::ReadWrite_(
-        lifecycle::MakeStorageView(meta::Forward<decltype(self)>(self)),
-        meta::AutoValueWrapper<detail::ReadWriteOp_::ReadWrite>{}, idx, cnt,
-        acceptor, nullptr);
+        meta::AutoValueWrapper<
+            lifecycle::InferStorageSemanticsFromReference<decltype(self)>>{},
+        self, meta::AutoValueWrapper<detail::ReadWriteOp_::ReadWrite>{}, idx,
+        cnt, acceptor, nullptr);
 }
 
 template <meta::IsObjectType Elem>
@@ -952,82 +1057,117 @@ constexpr void circular_array::Cntr<Elem>::IdxInsert(
         self.rot = rot = (rot < cnt ? rot + slot_cnt : rot) - cnt;
 
         if (l_cnt < cnt) {
-            detail::DataTransfer_(
-                meta::AutoValueWrapper<detail::Direction_::R>{},
-                lifecycle::ConstructingMemToObjView<Elem>{ data },
-                lifecycle::RightObjView<Elem>{ data }, elem_stride, elem_stride,
-                rot, rot, elem_cnt, elem_cnt, slot_cnt, slot_cnt, 0, cnt,
-                l_cnt);
+            ZETA_Core_DebugUtils_Diag_LogCurPos();
+
+            if (0 < l_cnt) {
+                detail::DataTransfer_(
+                    meta::AutoValueWrapper<detail::Direction_::R>{},
+                    lifecycle::ConstructingMemToObjView<Elem>{ data },
+                    lifecycle::RightObjView<Elem>{ data }, elem_stride,
+                    elem_stride, slot_cnt, slot_cnt, (RotIdx)(rot, 0, slot_cnt),
+                    (RotIdx)(rot, cnt, slot_cnt), l_cnt);
+            }
 
             detail::EndpointTransfer_(
                 seq_endpoint::provider::Tag{},
                 lifecycle::ConstructingMemToObjView<Elem>{ data }, elem_stride,
-                rot, elem_cnt, slot_cnt, l_cnt, cnt - l_cnt, provider);
+                slot_cnt, (RotIdx)(rot, l_cnt, slot_cnt), cnt - l_cnt,
+                provider);
 
-            detail::EndpointTransfer_(seq_endpoint::provider::Tag{},
-                                      lifecycle::LeftObjView<Elem>{ data },
-                                      elem_stride, rot, elem_cnt, slot_cnt, cnt,
-                                      l_cnt, provider);
+            if (0 < l_cnt) {
+                detail::EndpointTransfer_(
+                    seq_endpoint::provider::Tag{},
+                    lifecycle::LeftObjView<Elem>{ data }, elem_stride, slot_cnt,
+                    (RotIdx)(rot, cnt, slot_cnt), l_cnt, provider);
+            }
         } else {
-            detail::DataTransfer_(
-                meta::AutoValueWrapper<detail::Direction_::R>{},
-                lifecycle::ConstructingMemToObjView<Elem>{ data },
-                lifecycle::RightObjView<Elem>{ data }, elem_stride, elem_stride,
-                rot, rot, elem_cnt, elem_cnt, slot_cnt, slot_cnt, 0, cnt, cnt);
+            ZETA_Core_DebugUtils_Diag_LogCurPos();
 
-            detail::DataTransfer_(
-                meta::AutoValueWrapper<detail::Direction_::R>{},
-                lifecycle::LeftObjView<Elem>{ data },
-                lifecycle::RightObjView<Elem>{ data }, elem_stride, elem_stride,
-                rot, rot, elem_cnt, elem_cnt, slot_cnt, slot_cnt, cnt,
-                cnt + cnt, l_cnt - cnt);
+            if (0 < cnt) {
+                detail::DataTransfer_(
+                    meta::AutoValueWrapper<detail::Direction_::R>{},
+                    lifecycle::ConstructingMemToObjView<Elem>{ data },
+                    lifecycle::RightObjView<Elem>{ data }, elem_stride,
+                    elem_stride, slot_cnt, slot_cnt, (RotIdx)(rot, 0, slot_cnt),
+                    (RotIdx)(rot, cnt, slot_cnt), cnt);
+            }
 
-            detail::EndpointTransfer_(seq_endpoint::provider::Tag{},
-                                      lifecycle::LeftObjView<Elem>{ data },
-                                      elem_stride, rot, elem_cnt, slot_cnt,
-                                      l_cnt, cnt, provider);
+            if (0 < l_cnt - cnt) {
+                detail::DataTransfer_(
+                    meta::AutoValueWrapper<detail::Direction_::R>{},
+                    lifecycle::LeftObjView<Elem>{ data },
+                    lifecycle::RightObjView<Elem>{ data }, elem_stride,
+                    elem_stride, slot_cnt, slot_cnt,
+                    (RotIdx)(rot, cnt, slot_cnt),
+                    (RotIdx)(rot, cnt + cnt, slot_cnt), l_cnt - cnt);
+            }
+
+            if (0 < cnt) {
+                detail::EndpointTransfer_(
+                    seq_endpoint::provider::Tag{},
+                    lifecycle::LeftObjView<Elem>{ data }, elem_stride, slot_cnt,
+                    (RotIdx)(rot, l_cnt, slot_cnt), cnt, provider);
+            }
         }
 
         break;
     }
 
     case utils::Choose2Result::Case1: {
-        if (r_cnt < cnt) {
-            detail::DataTransfer_(
-                meta::AutoValueWrapper<detail::Direction_::L>{},
-                lifecycle::ConstructingMemToObjView<Elem>{ data },
-                lifecycle::RightObjView<Elem>{ data }, elem_stride, elem_stride,
-                rot, rot, elem_cnt, elem_cnt, slot_cnt, slot_cnt, l_cnt + cnt,
-                l_cnt, r_cnt);
+        if (cnt < r_cnt) {
+            ZETA_Core_DebugUtils_Diag_LogCurPos();
 
-            detail::EndpointTransfer_(seq_endpoint::provider::Tag{},
-                                      lifecycle::LeftObjView<Elem>{ data },
-                                      elem_stride, rot, elem_cnt, slot_cnt,
-                                      l_cnt, r_cnt, provider);
-
-            detail::EndpointTransfer_(
-                seq_endpoint::provider::Tag{},
-                lifecycle::ConstructingMemToObjView<Elem>{ data }, elem_stride,
-                rot, elem_cnt, slot_cnt, l_cnt + r_cnt, cnt - r_cnt, provider);
-        } else {
-            detail::DataTransfer_(
-                meta::AutoValueWrapper<detail::Direction_::L>{},
-                lifecycle::ConstructingMemToObjView<Elem>{ data },
-                lifecycle::RightObjView<Elem>{ data }, elem_stride, elem_stride,
-                rot, rot, elem_cnt, elem_cnt, slot_cnt, slot_cnt, l_cnt + r_cnt,
-                l_cnt + r_cnt - cnt, cnt);
+            if (0 < cnt) {
+                detail::DataTransfer_(
+                    meta::AutoValueWrapper<detail::Direction_::L>{},
+                    lifecycle::ConstructingMemToObjView<Elem>{ data },
+                    lifecycle::RightObjView<Elem>{ data }, elem_stride,
+                    elem_stride, slot_cnt, slot_cnt,
+                    (RotIdx)(rot, l_cnt + r_cnt + cnt - 1, slot_cnt),
+                    (RotIdx)(rot, l_cnt + r_cnt - 1, slot_cnt), cnt);
+            }
 
             detail::DataTransfer_(
                 meta::AutoValueWrapper<detail::Direction_::L>{},
                 lifecycle::LeftObjView<Elem>{ data },
                 lifecycle::RightObjView<Elem>{ data }, elem_stride, elem_stride,
-                rot, rot, elem_cnt, elem_cnt, slot_cnt, slot_cnt, l_cnt + cnt,
-                l_cnt, r_cnt - cnt);
+                slot_cnt, slot_cnt, (RotIdx)(rot, l_cnt + r_cnt - 1, slot_cnt),
+                (RotIdx)(rot, l_cnt + r_cnt - cnt - 1, slot_cnt), r_cnt - cnt);
 
-            detail::EndpointTransfer_(seq_endpoint::provider::Tag{},
-                                      lifecycle::LeftObjView<Elem>{ data },
-                                      elem_stride, rot, elem_cnt, slot_cnt,
-                                      l_cnt, cnt, provider);
+            if (0 < cnt) {
+                detail::EndpointTransfer_(
+                    seq_endpoint::provider::Tag{},
+                    lifecycle::LeftObjView<Elem>{ data }, elem_stride, slot_cnt,
+                    (RotIdx)(rot, l_cnt, slot_cnt), cnt, provider);
+            }
+        } else {
+            ZETA_Core_DebugUtils_Diag_LogCurPos();
+
+            if (0 < r_cnt) {
+                detail::DataTransfer_(
+                    meta::AutoValueWrapper<detail::Direction_::L>{},
+                    lifecycle::ConstructingMemToObjView<Elem>{ data },
+                    lifecycle::RightObjView<Elem>{ data }, elem_stride,
+                    elem_stride, slot_cnt, slot_cnt,
+                    (RotIdx)(rot, l_cnt + cnt + r_cnt - 1, slot_cnt),
+                    (RotIdx)(rot, l_cnt + r_cnt - 1, slot_cnt), r_cnt);
+            }
+
+            if (0 < r_cnt) {
+                detail::EndpointTransfer_(
+                    seq_endpoint::provider::Tag{},
+                    lifecycle::LeftObjView<Elem>{ data }, elem_stride, slot_cnt,
+                    (RotIdx)(rot, l_cnt, slot_cnt), r_cnt, provider);
+            }
+
+            if (0 < cnt - r_cnt) {
+                detail::EndpointTransfer_(
+                    seq_endpoint::provider::Tag{},
+                    lifecycle::ConstructingMemToObjView<Elem>{ data },
+                    elem_stride, slot_cnt,
+                    (RotIdx)(rot, l_cnt + r_cnt, slot_cnt), cnt - r_cnt,
+                    provider);
+            }
         }
 
         break;
@@ -1111,41 +1251,59 @@ constexpr void circular_array::Cntr<Elem>::IdxErase(
     switch (utils::Choose2(l_cnt <= r_cnt, r_cnt <= l_cnt, &random_seed)) {
     case utils::Choose2Result::Case0: {
         if (l_cnt < cnt) {
+            ZETA_Core_DebugUtils_Diag_LogCurPos();
+
             detail::EndpointTransfer_(
                 seq_endpoint::acceptor::Tag{},
                 lifecycle::DestructingObjToMemView<Elem>{ data }, elem_stride,
-                rot, elem_cnt, slot_cnt, l_cnt, cnt - l_cnt, acceptor);
+                slot_cnt, (RotIdx)(rot, l_cnt, slot_cnt), cnt - l_cnt,
+                acceptor);
 
-            detail::EndpointTransfer_(seq_endpoint::acceptor::Tag{},
-                                      lifecycle::RightObjView<Elem>{ data },
-                                      elem_stride, rot, elem_cnt, slot_cnt, cnt,
-                                      l_cnt, acceptor);
+            if (0 < l_cnt) {
+                detail::EndpointTransfer_(
+                    seq_endpoint::acceptor::Tag{},
+                    lifecycle::RightObjView<Elem>{ data }, elem_stride,
+                    slot_cnt, (RotIdx)(rot, cnt, slot_cnt), l_cnt, acceptor);
+            }
 
-            detail::DataTransfer_(
-                meta::AutoValueWrapper<detail::Direction_::L>{},
-                lifecycle::LeftObjView<Elem>{ data },
-                lifecycle::DestructingObjToMemView<Elem>{ data }, elem_stride,
-                elem_stride, rot, rot, elem_cnt, elem_cnt, slot_cnt, slot_cnt,
-                cnt, 0, l_cnt);
+            if (0 < l_cnt) {
+                detail::DataTransfer_(
+                    meta::AutoValueWrapper<detail::Direction_::L>{},
+                    lifecycle::LeftObjView<Elem>{ data },
+                    lifecycle::DestructingObjToMemView<Elem>{ data },
+                    elem_stride, elem_stride, slot_cnt, slot_cnt,
+                    (RotIdx)(rot, cnt + l_cnt - 1, slot_cnt),
+                    (RotIdx)(rot, l_cnt - 1, slot_cnt), l_cnt);
+            }
         } else {
-            detail::EndpointTransfer_(seq_endpoint::acceptor::Tag{},
-                                      lifecycle::RightObjView<Elem>{ data },
-                                      elem_stride, rot, elem_cnt, slot_cnt,
-                                      l_cnt, cnt, acceptor);
+            ZETA_Core_DebugUtils_Diag_LogCurPos();
 
-            detail::DataTransfer_(
-                meta::AutoValueWrapper<detail::Direction_::L>{},
-                lifecycle::LeftObjView<Elem>{ data },
-                lifecycle::RightObjView<Elem>{ data }, elem_stride, elem_stride,
-                rot, rot, elem_cnt, elem_cnt, slot_cnt, slot_cnt, cnt + cnt,
-                cnt, l_cnt - cnt);
+            if (0 < cnt) {
+                detail::EndpointTransfer_(
+                    seq_endpoint::acceptor::Tag{},
+                    lifecycle::RightObjView<Elem>{ data }, elem_stride,
+                    slot_cnt, (RotIdx)(rot, l_cnt, slot_cnt), cnt, acceptor);
+            }
 
-            detail::DataTransfer_(
-                meta::AutoValueWrapper<detail::Direction_::L>{},
-                lifecycle::LeftObjView<Elem>{ data },
-                lifecycle::DestructingObjToMemView<Elem>{ data }, elem_stride,
-                elem_stride, rot, rot, elem_cnt, elem_cnt, slot_cnt, slot_cnt,
-                cnt, 0, cnt);
+            if (0 < l_cnt - cnt) {
+                detail::DataTransfer_(
+                    meta::AutoValueWrapper<detail::Direction_::L>{},
+                    lifecycle::LeftObjView<Elem>{ data },
+                    lifecycle::RightObjView<Elem>{ data }, elem_stride,
+                    elem_stride, slot_cnt, slot_cnt,
+                    (RotIdx)(rot, cnt + l_cnt - 1, slot_cnt),
+                    (RotIdx)(rot, l_cnt - 1, slot_cnt), l_cnt - cnt);
+            }
+
+            if (0 < cnt) {
+                detail::DataTransfer_(
+                    meta::AutoValueWrapper<detail::Direction_::L>{},
+                    lifecycle::LeftObjView<Elem>{ data },
+                    lifecycle::DestructingObjToMemView<Elem>{ data },
+                    elem_stride, elem_stride, slot_cnt, slot_cnt,
+                    (RotIdx)(rot, cnt + cnt - 1, slot_cnt),
+                    (RotIdx)(rot, cnt - 1, slot_cnt), cnt);
+            }
         }
 
         rot += cnt;
@@ -1155,42 +1313,60 @@ constexpr void circular_array::Cntr<Elem>::IdxErase(
     }
 
     case utils::Choose2Result::Case1: {
-        if (r_cnt < cnt) {
-            detail::EndpointTransfer_(seq_endpoint::acceptor::Tag{},
-                                      lifecycle::RightObjView<Elem>{ data },
-                                      elem_stride, rot, elem_cnt, slot_cnt,
-                                      l_cnt, r_cnt, acceptor);
+        if (cnt < r_cnt) {
+            ZETA_Core_DebugUtils_Diag_LogCurPos();
 
-            detail::EndpointTransfer_(
-                seq_endpoint::acceptor::Tag{},
-                lifecycle::DestructingObjToMemView<Elem>{ data }, elem_stride,
-                rot, elem_cnt, slot_cnt, l_cnt + r_cnt, cnt - r_cnt, acceptor);
-
-            detail::DataTransfer_(
-                meta::AutoValueWrapper<detail::Direction_::R>{},
-                lifecycle::LeftObjView<Elem>{ data },
-                lifecycle::DestructingObjToMemView<Elem>{ data }, elem_stride,
-                elem_stride, rot, rot, elem_cnt, elem_cnt, slot_cnt, slot_cnt,
-                l_cnt, l_cnt + cnt, r_cnt);
-        } else {
-            detail::EndpointTransfer_(seq_endpoint::acceptor::Tag{},
-                                      lifecycle::RightObjView<Elem>{ data },
-                                      elem_stride, rot, elem_cnt, slot_cnt,
-                                      l_cnt, cnt, acceptor);
+            if (0 < cnt) {
+                detail::EndpointTransfer_(
+                    seq_endpoint::acceptor::Tag{},
+                    lifecycle::RightObjView<Elem>{ data }, elem_stride,
+                    slot_cnt, (RotIdx)(rot, l_cnt, slot_cnt), cnt, acceptor);
+            }
 
             detail::DataTransfer_(
                 meta::AutoValueWrapper<detail::Direction_::R>{},
                 lifecycle::LeftObjView<Elem>{ data },
                 lifecycle::RightObjView<Elem>{ data }, elem_stride, elem_stride,
-                rot, rot, elem_cnt, elem_cnt, slot_cnt, slot_cnt, l_cnt,
-                l_cnt + cnt, r_cnt - cnt);
+                slot_cnt, slot_cnt, (RotIdx)(rot, l_cnt, slot_cnt),
+                (RotIdx)(rot, l_cnt + cnt, slot_cnt), r_cnt - cnt);
 
-            detail::DataTransfer_(
-                meta::AutoValueWrapper<detail::Direction_::R>{},
-                lifecycle::LeftObjView<Elem>{ data },
-                lifecycle::DestructingObjToMemView<Elem>{ data }, elem_stride,
-                elem_stride, rot, rot, elem_cnt, elem_cnt, slot_cnt, slot_cnt,
-                l_cnt + r_cnt - cnt, l_cnt + r_cnt, cnt);
+            if (0 < cnt) {
+                detail::DataTransfer_(
+                    meta::AutoValueWrapper<detail::Direction_::R>{},
+                    lifecycle::LeftObjView<Elem>{ data },
+                    lifecycle::DestructingObjToMemView<Elem>{ data },
+                    elem_stride, elem_stride, slot_cnt, slot_cnt,
+                    (RotIdx)(rot, l_cnt + r_cnt - cnt, slot_cnt),
+                    (RotIdx)(rot, l_cnt + r_cnt, slot_cnt), cnt);
+            }
+        } else {
+            ZETA_Core_DebugUtils_Diag_LogCurPos();
+
+            if (0 < r_cnt) {
+                detail::EndpointTransfer_(
+                    seq_endpoint::acceptor::Tag{},
+                    lifecycle::RightObjView<Elem>{ data }, elem_stride,
+                    slot_cnt, (RotIdx)(rot, l_cnt, slot_cnt), r_cnt, acceptor);
+            }
+
+            if (0 < cnt - r_cnt) {
+                detail::EndpointTransfer_(
+                    seq_endpoint::acceptor::Tag{},
+                    lifecycle::DestructingObjToMemView<Elem>{ data },
+                    elem_stride, slot_cnt,
+                    (RotIdx)(rot, l_cnt + r_cnt, slot_cnt), cnt - r_cnt,
+                    acceptor);
+            }
+
+            if (0 < r_cnt) {
+                detail::DataTransfer_(
+                    meta::AutoValueWrapper<detail::Direction_::R>{},
+                    lifecycle::LeftObjView<Elem>{ data },
+                    lifecycle::DestructingObjToMemView<Elem>{ data },
+                    elem_stride, elem_stride, slot_cnt, slot_cnt,
+                    (RotIdx)(rot, l_cnt, slot_cnt),
+                    (RotIdx)(rot, l_cnt + cnt, slot_cnt), r_cnt);
+            }
         }
 
         break;

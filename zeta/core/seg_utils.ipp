@@ -278,4 +278,70 @@ constexpr void seg_utils::SegEraseShoveR(circular_array::Cntr<Elem>& l_ca,
     }
 }
 
+namespace seg_utils::detail {
+
+template <typename... LAgents, typename... RAgents, typename Operator,
+          size_t dst_idx, size_t src_idx>
+constexpr void SegElemPairwiseProduct_(tuple::Tuple<LAgents&&...> dst_agents,
+                                       tuple::Tuple<RAgents&&...> src_agents,
+                                       size_t cnt, Operator&& opr,
+                                       meta::ValueWrapper<size_t, dst_idx>,
+                                       meta::ValueWrapper<size_t, src_idx>) {
+    constexpr size_t dst_acceptor_cnt{ sizeof...(LAgents) };
+    constexpr size_t src_provider_cnt{ sizeof...(RAgents) };
+
+    if constexpr (dst_idx == dst_acceptor_cnt || src_idx == src_provider_cnt) {
+        ZETA_Core_DebugUtils_Diag_PromiseAssert(cnt == 0);
+    } else {
+        ZETA_Core_DebugUtils_Diag_PromiseAssert(0 < cnt);
+
+        auto&& dst_agent{ dst_agents.template Access<dst_idx>() };
+        auto&& src_agent{ src_agents.template Access<src_idx>() };
+
+        size_t dst_elem_cnt{ opr.GetElemCnt(dst_agent) };
+        size_t src_elem_cnt{ opr.GetElemCnt(src_agent) };
+
+        size_t prod_cnt{ comparison_utils::BasicMin(cnt, dst_elem_cnt,
+                                                    src_elem_cnt) };
+
+        if (0 < prod_cnt) { opr.Product(dst_agent, src_agent, prod_cnt); }
+
+        if (cnt == prod_cnt) { return; }
+
+        switch ((static_cast<unsigned>(dst_elem_cnt == prod_cnt) << 1) |
+                (static_cast<unsigned>(src_elem_cnt == prod_cnt) << 0)) {
+        case 0b11:
+            (SegElemPairwiseProduct_)(
+                dst_agents, src_agents, cnt - prod_cnt, opr,
+                meta::ValueWrapper<size_t, dst_idx + 1>{},
+                meta::ValueWrapper<size_t, src_idx + 1>{});
+            return;
+        case 0b10:
+            (SegElemPairwiseProduct_)(dst_agents, src_agents, cnt - prod_cnt,
+                                      opr,
+                                      meta::ValueWrapper<size_t, dst_idx + 1>{},
+                                      meta::ValueWrapper<size_t, src_idx>{});
+            return;
+        case 0b01:
+            (SegElemPairwiseProduct_)(
+                dst_agents, src_agents, cnt - prod_cnt, opr,
+                meta::ValueWrapper<size_t, dst_idx>{},
+                meta::ValueWrapper<size_t, src_idx + 1>{});
+            return;
+        default: ZETA_Core_DebugUtils_Diag_Unreachable();
+        }
+    }
+}
+
+}  // namespace seg_utils::detail
+
+template <typename... LAgents, typename... RAgents, typename Operator>
+constexpr void seg_utils::SegElemPairwiseProduct(
+    tuple::Tuple<LAgents&&...> l_agents, tuple::Tuple<RAgents&&...> r_agents,
+    size_t cnt, Operator&& opr) {
+    (detail::SegElemPairwiseProduct_)(l_agents, r_agents, cnt, opr,
+                                      meta::ValueWrapper<size_t, 0>{},
+                                      meta::ValueWrapper<size_t, 0>{});
+}
+
 }  // namespace zeta::core
